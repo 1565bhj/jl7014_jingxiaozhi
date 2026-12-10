@@ -1244,6 +1244,7 @@
 <Unit filename="apps/watch/include/task_manager/rtc/rtc_ui.h" />
 <Unit filename="apps/watch/include/tone_player.h" />
 <Unit filename="apps/watch/include/ui/lcd_spi/lcd_drive.h" />
+<Unit filename="apps/watch/include/ui/lcd_spi/lcd_gc9b72_boe2_1.h" />
 <Unit filename="apps/watch/include/ui/qr_code.h" />
 <Unit filename="apps/watch/include/ui/res_config.h" />
 <Unit filename="apps/watch/include/ui/result_pic_index.h" />
