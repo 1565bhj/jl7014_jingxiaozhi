@@ -1661,6 +1661,35 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_AUDIO_DAC_CONNECT_MODE         DAC_OUTPUT_MONO_L
 #endif
 
+/* Stage 1: GC9B72 bring-up over the existing generic SPI1 wiring.
+ * Set to 0 to return to the UI/IMD configuration above.
+ * CLK=PA7, DATA=PA8, CS=PG4, DC=PA10, RESET=PG3, BL=PA6.
+ */
+#ifdef CONFIG_BOARD_CHECHONG
+#define TCFG_CC_LCD_SPI1_TEST_ENABLE        1
+#if TCFG_CC_LCD_SPI1_TEST_ENABLE
+#undef TCFG_CC_LCD_ENABLE
+#define TCFG_CC_LCD_ENABLE                 (!TCFG_GPS_ENABLE)
+#if TCFG_CC_LCD_ENABLE
+#undef TCFG_HW_SPI1_ENABLE
+#define TCFG_HW_SPI1_ENABLE                ENABLE_THIS_MOUDLE
+#undef TCFG_CC_LCD_BACKLIGHT
+#define TCFG_CC_LCD_BACKLIGHT              IO_PORTA_06
+// PA6 now drives backlight; it cannot simultaneously receive the ASR UART.
+#undef TCFG_ASR_UART_ENABLE
+#define TCFG_ASR_UART_ENABLE                DISABLE_THIS_MOUDLE
+#undef TCFG_UI_ENABLE
+#define TCFG_UI_ENABLE                     DISABLE_THIS_MOUDLE
+#undef CONFIG_UI_STYLE
+#define CONFIG_UI_STYLE                    STYLE_JL_NULL
+#undef TCFG_SPI_LCD_ENABLE
+#define TCFG_SPI_LCD_ENABLE                DISABLE_THIS_MOUDLE
+#undef TCFG_LCD_SPI_GC9B72_ENABLE
+#define TCFG_LCD_SPI_GC9B72_ENABLE           DISABLE_THIS_MOUDLE
+#endif
+#endif
+#endif
+
 #include "usb_common_def.h"
 
 #endif //CONFIG_BOARD_7014F5_DEMO

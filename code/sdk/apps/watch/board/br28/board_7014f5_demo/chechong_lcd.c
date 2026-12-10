@@ -6,48 +6,32 @@
 #include "asm/spi.h"
 #include "asm/timer.h"
 #include "chechong_lcd.h"
+#include "ui/lcd_spi/lcd_gc9b72_boe2_1.h"
 
 #if TCFG_CC_LCD_ENABLE
 
-enum { WIDTH = 240, HEIGHT = 296, ROWS_PER_TICK = 4, DRAW_PERIOD_MS = 10 };
-/* Use the controller setting from the photographed V1.1 bring-up build. */
-enum { PANEL_MADCTL = 0x00 };
-enum lcd_phase { RELEASE_RESET, WAKE_PANEL, CONFIGURE_PANEL, DISPLAY_ON, DRAW };
+#if !TCFG_HW_SPI1_ENABLE || TCFG_UI_ENABLE || TCFG_SPI_LCD_ENABLE
+#error "GC9B72 SPI1 test requires SPI1 enabled and the UI/IMD path disabled"
+#endif
+
+enum { WIDTH = GC9B72_WIDTH, HEIGHT = GC9B72_HEIGHT,
+       ROWS_PER_TICK = 4, DRAW_PERIOD_MS = 10 };
+enum lcd_phase { RESET_LOW, RESET_RELEASE, CONFIGURE_PANEL, DRAW, READY };
 enum lcd_frame { RED, GREEN, BLUE, CHART };
 
-/* Panel-specific values from the 240 x 296 single-data-line JD9853 example.
- * DE selects the register page. D7 on page 0 selects the serial data mode. */
+/* Include the command in bytes[0], so even parameterless commands have data.
+ * Delay entries are interpreted by lcd_tick, never as busy waits in a timer.
+ */
 static const struct {
-    u8 cmd;
-    u8 count;
-    u8 data[32];
+    u8 size;
+    u8 delay_ms;
+    u8 bytes[33];
 } panel_init[] = {
-    {0xdf, 2, {0x98, 0x53}},
-    {0xde, 1, {0x00}},
-    {0xb2, 1, {0x25}},
-    {0xb7, 4, {0x00, 0x21, 0x00, 0x49}},
-    {0xbb, 6, {0x4f, 0x1a, 0x55, 0x73, 0x6f, 0xf0}},
-    {0xc0, 2, {0x44, 0xa4}},
-    {0xc1, 1, {0x12}},
-    {0xc3, 8, {0x7d, 0x07, 0x14, 0x06, 0xc8, 0x71, 0x6c, 0x77}},
-    {0xc4, 12, {0x00, 0x00, 0x94, 0x79, 0x25, 0x0a, 0x16, 0x79, 0x25, 0x0a, 0x16, 0x82}},
-    {0xc8, 32, {0x3f, 0x34, 0x2b, 0x20, 0x2a, 0x2c, 0x24, 0x24,
-                0x21, 0x22, 0x20, 0x15, 0x10, 0x0b, 0x06, 0x00,
-                0x3f, 0x34, 0x2b, 0x20, 0x2a, 0x2c, 0x24, 0x24,
-                0x21, 0x22, 0x20, 0x15, 0x10, 0x0b, 0x06, 0x00}},
-    {0xd0, 5, {0x04, 0x06, 0x6b, 0x0f, 0x00}},
-    {0xd7, 2, {0x00, 0x30}},
-    {0xe6, 1, {0x14}},
-    {0xde, 1, {0x01}},
-    {0xb7, 5, {0x03, 0x13, 0xef, 0x35, 0x35}},
-    {0xc1, 3, {0x14, 0x15, 0xc0}},
-    {0xc2, 2, {0x06, 0x3a}},
-    {0xc4, 2, {0x72, 0x12}},
-    {0xbe, 1, {0x00}},
-    {0xde, 1, {0x00}},
-    {0x35, 1, {0x00}},             /* TE output; this test does not wait for TE */
-    {0x36, 1, {PANEL_MADCTL}},
-    {0x3a, 1, {0x05}},             /* RGB565 */
+#define GC9B72_SPI_CMD(...) {sizeof((u8[]){__VA_ARGS__}), 0, {__VA_ARGS__}},
+#define GC9B72_SPI_DELAY(ms) {0, ms, {0}},
+    GC9B72_INIT_SEQUENCE(GC9B72_SPI_CMD, GC9B72_SPI_DELAY)
+#undef GC9B72_SPI_CMD
+#undef GC9B72_SPI_DELAY
 };
 
 static const u16 colors[] = {0xf800, 0x07e0, 0x001f};
@@ -56,6 +40,7 @@ static u8 line[WIDTH * 2] __attribute__((aligned(4)));
 static enum lcd_phase phase;
 static enum lcd_frame frame;
 static u16 next_row;
+static u16 init_index;
 static u16 timer_id;
 static u8 spi_is_open;
 static u32 wait_start_ms;
@@ -73,24 +58,32 @@ static int send_command(u8 cmd, const u8 *data, unsigned count)
     return err;
 }
 
-static int set_window(u16 first_y, u16 last_y)
+static int set_window(u16 x, u16 y, u16 width, u16 height)
 {
-    static const u8 columns[] = {0, 0, (WIDTH - 1) >> 8, (WIDTH - 1) & 0xff};
-    const u8 rows[] = {first_y >> 8, first_y & 0xff, last_y >> 8, last_y & 0xff};
+    u16 last_x = x + width - 1;
+    u16 last_y = y + height - 1;
+    const u8 columns[] = {x >> 8, x & 0xff, last_x >> 8, last_x & 0xff};
+    const u8 rows[] = {y >> 8, y & 0xff, last_y >> 8, last_y & 0xff};
     int err = send_command(0x2a, columns, sizeof(columns));
     return err ? err : send_command(0x2b, rows, sizeof(rows));
 }
 
-static int configure_panel(void)
+static int configure_panel(u16 *delay)
 {
-    for (unsigned i = 0; i < ARRAY_SIZE(panel_init); ++i) {
-        int err = send_command(panel_init[i].cmd, panel_init[i].data, panel_init[i].count);
+    while (init_index < ARRAY_SIZE(panel_init)) {
+        unsigned i = init_index++;
+        if (panel_init[i].delay_ms) {
+            *delay = panel_init[i].delay_ms;
+            return 0;
+        }
+        int err = send_command(panel_init[i].bytes[0],
+                               &panel_init[i].bytes[1], panel_init[i].size - 1);
         if (err) {
             return err;
         }
     }
-    int err = set_window(0, HEIGHT - 1);
-    return err ? err : send_command(0x11, NULL, 0);
+    phase = DRAW;
+    return 0;
 }
 
 static void make_line(u16 y)
@@ -100,12 +93,15 @@ static void make_line(u16 y)
         if (frame != CHART) {
             pixel = colors[frame];
         } else if (x < 2 || x >= WIDTH - 2 || y < 2 || y >= HEIGHT - 2) {
-            pixel = 0xffff;       /* two-pixel outline */
+            pixel = 0xffff;       /* two-pixel outline shows the full window */
         } else if (x >= 18 && x < 44 && y >= 18 && y < 50 && (x < 24 || y >= 44)) {
             pixel = 0xffff;       /* upright L in the top left */
-        } else if (y >= HEIGHT / 2 - 6 && y < HEIGHT / 2 + 6 &&
-                   ((x >= 100 && x < 112) || (x >= 128 && x < 140))) {
-            pixel = 0x0000;       /* two revision marks in the green band */
+        } else if (x >= WIDTH - 44 && x < WIDTH - 18 &&
+                   y >= HEIGHT - 44 && y < HEIGHT - 18) {
+            pixel = 0xffff;       /* square in the bottom right */
+        } else if ((x >= WIDTH / 2 - 2 && x < WIDTH / 2 + 2) ||
+                   (y >= HEIGHT / 2 - 2 && y < HEIGHT / 2 + 2)) {
+            pixel = 0x0000;       /* black centre cross shows axis placement */
         } else {
             pixel = colors[x / (WIDTH / 3)];
         }
@@ -114,9 +110,17 @@ static void make_line(u16 y)
     }
 }
 
-static unsigned line_word(unsigned x)
+/* spi_dma_send waits for completion in cpu/br28/spi.c. Do not replace it with
+ * the asynchronous ISR API without adding source-buffer lifetime management.
+ */
+static int send_line(const u8 *data, unsigned bytes)
 {
-    return ((unsigned)line[2 * x] << 8) | line[2 * x + 1];
+    /* Staging keeps arbitrary source rows aligned for DMA and skips padding. */
+    if (data != line) {
+        memcpy(line, data, bytes);
+    }
+    int sent = spi_dma_send(SPI1, line, bytes);
+    return sent == bytes ? 0 : (sent < 0 ? sent : -EIO);
 }
 
 static int draw_rows(void)
@@ -125,31 +129,29 @@ static int draw_rows(void)
     if (end > HEIGHT) {
         end = HEIGHT;
     }
-    int err = set_window(next_row, end - 1);
+    int err = set_window(0, next_row, WIDTH, end - next_row);
     if (!err) {
         err = send_command(0x2c, NULL, 0);
     }
     for (; !err && next_row < end; ++next_row) {
         make_line(next_row);
-        int sent = spi_dma_send(SPI1, line, sizeof(line));
-        if (sent != sizeof(line)) {
-            return sent < 0 ? sent : -1;
-        }
-        /* Sample the actual DMA buffer once per frame, across the L stem. */
-        if (next_row == 30) {
-            printf("[LCD] %s row30 x20/120/219=%04x/%04x/%04x\n", frame_names[frame],
-                   line_word(20), line_word(120), line_word(219));
-        }
+        err = send_line(line, sizeof(line));
     }
     return err;
 }
 
-static void release_bus(void)
+static void cancel_timer(void)
 {
     if (timer_id) {
         sys_timer_del(timer_id);
         timer_id = 0;
     }
+}
+
+static void release_bus(void)
+{
+    cancel_timer();
+    gpio_direction_output(TCFG_CC_LCD_CS, 1);
     if (spi_is_open) {
         spi_close(SPI1);
         spi_is_open = 0;
@@ -163,46 +165,75 @@ void chechong_lcd_stop(void)
     gpio_direction_output(TCFG_CC_LCD_RESET, 0);
 }
 
+int chechong_lcd_is_ready(void)
+{
+    return spi_is_open && phase == READY;
+}
+
+int chechong_lcd_write_rect(u16 x, u16 y, u16 width, u16 height,
+                            const void *pixels, u32 stride)
+{
+    if (!spi_is_open) {
+        return -ENODEV;
+    }
+    if (phase != READY) {
+        return -EBUSY;
+    }
+    if (!pixels || !width || !height || x >= WIDTH || y >= HEIGHT ||
+        width > WIDTH - x || height > HEIGHT - y || stride < width * 2u ||
+        (height > 1 && stride > (0xffffffffu - width * 2u) / (height - 1))) {
+        return -EINVAL;
+    }
+    gpio_set_output_value(TCFG_CC_LCD_CS, 0);
+    int err = set_window(x, y, width, height);
+    if (!err) {
+        err = send_command(0x2c, NULL, 0);
+    }
+    const u8 *src = pixels;
+    for (unsigned row = 0; !err && row < height; ++row) {
+        err = send_line(src + row * stride, width * 2u);
+    }
+    gpio_set_output_value(TCFG_CC_LCD_CS, 1);
+    if (err) {
+        printf("[LCD] rectangle write failed: %d\n", err);
+        chechong_lcd_stop();
+    }
+    return err;
+}
+
 static void lcd_tick(void *priv)
 {
     u16 delay = DRAW_PERIOD_MS;
     int err = 0;
-    /* A periodic callback may already be queued. Measure from the last
-     * completed operation, including across the millisecond counter wrap. */
+    /* Measure from the completed operation, including across counter wrap. */
     if (!timer_id || (u32)(timer_get_ms() - wait_start_ms) < wait_ms) {
         return;
     }
-    if (phase != RELEASE_RESET) {
-        gpio_set_output_value(TCFG_CC_LCD_CS, 0);
-    }
+    gpio_set_output_value(TCFG_CC_LCD_CS, 0);
     switch (phase) {
-    case RELEASE_RESET:
-        gpio_set_output_value(TCFG_CC_LCD_RESET, 1);
-        phase = WAKE_PANEL;
-        delay = 120;
+    case RESET_LOW:
+        gpio_set_output_value(TCFG_CC_LCD_RESET, 0);
+        phase = RESET_RELEASE;
+        delay = GC9B72_RESET_LOW_MS;
         break;
-    case WAKE_PANEL:
-        err = send_command(0x11, NULL, 0);
+    case RESET_RELEASE:
+        gpio_set_output_value(TCFG_CC_LCD_RESET, 1);
         phase = CONFIGURE_PANEL;
-        delay = 120;
+        delay = GC9B72_RESET_RELEASE_MS;
         break;
     case CONFIGURE_PANEL:
-        err = configure_panel();
-        phase = DISPLAY_ON;
-        delay = 120;
-        break;
-    case DISPLAY_ON:
-        err = send_command(0x29, NULL, 0);
-        phase = DRAW;
-        delay = 20;
+        err = configure_panel(&delay);
         break;
     case DRAW:
         err = draw_rows();
         break;
+    case READY:
+        gpio_set_output_value(TCFG_CC_LCD_CS, 1);
+        return;
     }
     gpio_set_output_value(TCFG_CC_LCD_CS, 1);
     if (err) {
-        printf("[LCD] SPI error %d at row %u\n", err, next_row);
+        printf("[LCD] SPI error %d at init %u row %u\n", err, init_index, next_row);
         chechong_lcd_stop();
         return;
     }
@@ -212,7 +243,9 @@ static void lcd_tick(void *priv)
             gpio_set_output_value(TCFG_CC_LCD_BACKLIGHT, 1);
         }
         if (frame == CHART) {
-            release_bus();        /* panel RAM keeps the last image */
+            phase = READY;
+            cancel_timer();       /* keep SPI open for subsequent rectangle writes */
+            puts("[LCD] GC9B72 ready: RGB bars, white border, top-left L, bottom-right square\n");
             return;
         }
         ++frame;
@@ -225,43 +258,57 @@ static void lcd_tick(void *priv)
 
 void chechong_lcd_start(void)
 {
-    if (timer_id) {
+    if (spi_is_open || timer_id) {
         return;
     }
     gpio_direction_output(TCFG_CC_LCD_BACKLIGHT, 0);
     gpio_direction_output(TCFG_CC_LCD_CS, 1);
     gpio_direction_output(TCFG_CC_LCD_DC, 1);
-    gpio_direction_output(TCFG_CC_LCD_RESET, 0);
+    gpio_set_die(TCFG_CC_LCD_RESET, 1);
+    gpio_direction_output(TCFG_CC_LCD_RESET, 1);
     if (spi_open(SPI1)) {
         puts("[LCD] SPI1 open failed\n");
+        chechong_lcd_stop();
         return;
     }
     spi_is_open = 1;
-    phase = RELEASE_RESET;
+    phase = RESET_LOW;
     frame = RED;
     next_row = 0;
+    init_index = 0;
     wait_start_ms = timer_get_ms();
-    wait_ms = 50;
+    wait_ms = GC9B72_RESET_HIGH_MS;
     timer_id = sys_timer_add(NULL, lcd_tick, DRAW_PERIOD_MS);
     if (!timer_id) {
         puts("[LCD] timer allocation failed\n");
         chechong_lcd_stop();
         return;
     }
-    printf("[LCD] JD9853 240x296 SPI1 4MHz MADCTL=0x%02x pixel-map=direct-rgb565\n",
-           (unsigned)PANEL_MADCTL);
+    printf("[LCD] GC9B72 %ux%u SPI1 %uHz RGB565 MSB-first\n",
+           (unsigned)WIDTH, (unsigned)HEIGHT, (unsigned)spi_get_baud(SPI1));
 }
 #else
-/* Keep the existing application calls valid without touching LCD reset/PG3. */
+/* Keep reset/PG3 available for GPS when the display path is disabled. */
 void chechong_lcd_start(void)
 {
     gpio_direction_output(TCFG_CC_LCD_BACKLIGHT, 0);
-    puts("[LCD] disabled for GPS UART2 test; PG3 released\n");
+    puts("[LCD] SPI1 display disabled\n");
 }
 
 void chechong_lcd_stop(void)
 {
     gpio_direction_output(TCFG_CC_LCD_BACKLIGHT, 0);
 }
-#endif // TCFG_CC_LCD_ENABLE
-#endif // CONFIG_BOARD_CHECHONG
+
+int chechong_lcd_is_ready(void)
+{
+    return 0;
+}
+
+int chechong_lcd_write_rect(u16 x, u16 y, u16 width, u16 height,
+                            const void *pixels, u32 stride)
+{
+    return -ENODEV;
+}
+#endif /* TCFG_CC_LCD_ENABLE */
+#endif /* CONFIG_BOARD_CHECHONG */
