@@ -1761,6 +1761,7 @@
 <Unit filename="cpu/br28/ui_driver/lcd_drive/lcd_spi/lcd_spi_L_WEA2012_356x400.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br28/ui_driver/lcd_drive/lcd_spi/lcd_spi_co5300_466x466_v1.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br28/ui_driver/lcd_drive/lcd_spi/lcd_spi_gc9307_RQ_BOE_240x283.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="cpu/br28/ui_driver/lcd_drive/lcd_spi/lcd_spi_gc9b72_BOE2.1_360x360.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br28/ui_driver/lcd_drive/lcd_spi/lcd_spi_rm69330_454x454.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br28/ui_driver/lcd_drive/lcd_spi/lcd_spi_sh8501a_240x296.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br28/ui_driver/lcd_drive/lcd_spi/lcd_spi_sh8601a_454x454.c"><Option compilerVer="CC"/></Unit>
