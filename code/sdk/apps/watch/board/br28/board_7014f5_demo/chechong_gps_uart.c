@@ -1,7 +1,8 @@
 #include "app_config.h"
+#include "system/includes.h"
+#include "chechong_gps_uart.h"
 
 #ifdef CONFIG_BOARD_CHECHONG
-#include "system/includes.h"
 #include "../uart_v1.h"
 
 /* ATGM336H-5NR32-G: connect TXD0 to rx_pin, with a common ground.
@@ -25,6 +26,64 @@ static char gps_line[GPS_LINE_BUFFER_SIZE];
 static u16 gps_line_length;
 static int gps_uart = -1;
 static volatile u32 gps_overflows;
+
+/* One writer (GPS task), any task readers. No I/O/logging inside this lock. */
+static DEFINE_SPINLOCK(gps_snapshot_lock);
+static struct cc_gps_snapshot gps_snapshot;
+static struct {
+    struct cc_gps_snapshot data;
+    u32 received_ms;
+} gps_gga;
+
+static void gps_snapshot_invalidate(void)
+{
+    spin_lock(&gps_snapshot_lock);
+    gps_snapshot.valid = 0;
+    gps_gga.data.gga_valid = 0;
+    spin_unlock(&gps_snapshot_lock);
+}
+
+static void gps_snapshot_reset(void)
+{
+    spin_lock(&gps_snapshot_lock);
+    memset(&gps_snapshot, 0, sizeof(gps_snapshot));
+    memset(&gps_gga, 0, sizeof(gps_gga));
+    spin_unlock(&gps_snapshot_lock);
+}
+
+int cc_gps_get_snapshot(struct cc_gps_snapshot *out)
+{
+    struct cc_gps_snapshot gga;
+    u32 gga_ms, now;
+    if (!out) {
+        return -1;
+    }
+    spin_lock(&gps_snapshot_lock);
+    *out = gps_snapshot;
+    gga = gps_gga.data;
+    gga_ms = gps_gga.received_ms;
+    /* Sample time while the position is stable; don't subtract a later fix
+     * from an earlier clock sample when another task updates concurrently. */
+    now = timer_get_ms();
+    spin_unlock(&gps_snapshot_lock);
+
+    out->age_ms = out->has_position ? (u32)(now - out->updated_ms) : CC_GPS_AGE_UNKNOWN;
+    out->valid = out->has_position && out->valid && out->age_ms <= CC_GPS_MAX_AGE_MS;
+    u32 gga_gap = out->updated_ms - gga_ms;
+    int same_epoch = gga_gap <= 2000 || (u32)(gga_ms - out->updated_ms) <= 2000;
+    if (out->valid && gga.gga_valid && same_epoch &&
+        (u32)(now - gga_ms) <= 2000 && !strcmp(out->utc_time, gga.utc_time)) {
+        out->gga_valid = 1;
+        out->quality = gga.quality;
+        out->satellites_valid = gga.satellites_valid;
+        out->satellites = gga.satellites;
+        out->hdop_valid = gga.hdop_valid;
+        out->hdop_milli = gga.hdop_milli;
+        out->altitude_valid = gga.altitude_valid;
+        out->altitude_mm = gga.altitude_mm;
+    }
+    return out->valid ? 1 : 0;
+}
 
 static int gps_hex_digit(char c)
 {
@@ -242,6 +301,7 @@ static void gps_parse_rmc(char **fields, unsigned count)
     int time_valid = gps_utc_time(fields[1], time, sizeof(time));
     int date_valid = gps_utc_date(fields[9], date, sizeof(date));
     if (fields[2][0] == 'V' || (count > 12 && !strcmp(fields[12], "N"))) {
+        gps_snapshot_invalidate();
         printf("[GPS][RMC] fix=invalid UTC=%s %s\n", date, time);
         return;
     }
@@ -252,6 +312,17 @@ static void gps_parse_rmc(char **fields, unsigned count)
         puts("[GPS][RMC] invalid time, date or coordinates\n");
         return;
     }
+    struct cc_gps_snapshot position = {0};
+    position.latitude_e7 = latitude;
+    position.longitude_e7 = longitude;
+    position.updated_ms = timer_get_ms();
+    memcpy(position.utc_date, date, sizeof(position.utc_date));
+    memcpy(position.utc_time, time, sizeof(position.utc_time));
+    position.has_position = position.valid = 1;
+    spin_lock(&gps_snapshot_lock);
+    gps_snapshot = position;
+    spin_unlock(&gps_snapshot_lock);
+
     char lat[16], lon[16], speed[16] = "unknown";
     s32 knots;
     gps_format_number(latitude, 1, lat, sizeof(lat));
@@ -278,6 +349,7 @@ static void gps_parse_gga(char **fields, unsigned count)
         snprintf(sats, sizeof(sats), "%u", (unsigned)satellites);
     }
     if (!quality) {
+        gps_snapshot_invalidate();
         printf("[GPS][GGA] fix=invalid UTC=%s satellites=%s\n", time, sats);
         return;
     }
@@ -290,13 +362,29 @@ static void gps_parse_gga(char **fields, unsigned count)
     char lat[16], lon[16], altitude[16] = "unknown", hdop[16] = "unknown";
     gps_format_number(latitude, 1, lat, sizeof(lat));
     gps_format_number(longitude, 1, lon, sizeof(lon));
+    struct cc_gps_snapshot detail = {0};
+    detail.gga_valid = 1;
+    detail.quality = quality;
+    memcpy(detail.utc_time, time, sizeof(detail.utc_time));
+    if (gps_number(fields[7], 0, 99, 0, &satellites)) {
+        detail.satellites_valid = 1;
+        detail.satellites = satellites;
+    }
     if (!strcmp(fields[10], "M") &&
         gps_number(fields[9], 3, 1000000000, 1, &value)) {
+        detail.altitude_valid = 1;
+        detail.altitude_mm = value;
         gps_format_number(value, 0, altitude, sizeof(altitude));
     }
     if (gps_number(fields[8], 3, 1000000, 0, &value)) {
+        detail.hdop_valid = 1;
+        detail.hdop_milli = value;
         gps_format_number(value, 0, hdop, sizeof(hdop));
     }
+    spin_lock(&gps_snapshot_lock);
+    gps_gga.data = detail;
+    gps_gga.received_ms = timer_get_ms();
+    spin_unlock(&gps_snapshot_lock);
     printf("[GPS][GGA] quality=%u UTC=%s lat=%s lon=%s satellites=%s "
            "HDOP=%s altitude=%s m (MSL)\n", (unsigned)quality, time,
            lat, lon, sats, hdop, altitude);
@@ -385,10 +473,12 @@ static void gps_uart_worker(void *priv)
         if (overflows != reported_overflows) {
             reported_overflows = overflows;
             gps_line_length = 0;
+            gps_snapshot_invalidate();
             printf("[GPS] RX overflow: %u total, data lost\n",
                    (unsigned)overflows);
         }
         if (count < 0) {
+            gps_snapshot_invalidate();
             printf("[GPS] RX stopped: %d\n", count);
             uart_deinit(gps_uart);
             gps_uart = -1;
@@ -455,6 +545,7 @@ int chechong_gps_uart_init(int uart_num, u16 rx_pin)
         uart_deinit(port);
         return err;
     }
+    gps_snapshot_reset();
     gps_uart = port;
     err = os_task_create(gps_uart_worker, NULL, 1, 512, 0, "cc_gps_rx");
     if (err) {
@@ -485,4 +576,14 @@ static int gps_uart_test_init(void)
 
 late_initcall(gps_uart_test_init);
 #endif
+#else
+int cc_gps_get_snapshot(struct cc_gps_snapshot *out)
+{
+    if (!out) {
+        return -1;
+    }
+    memset(out, 0, sizeof(*out));
+    out->age_ms = CC_GPS_AGE_UNKNOWN;
+    return 0;
+}
 #endif

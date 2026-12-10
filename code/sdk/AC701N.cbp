@@ -1084,6 +1084,7 @@
 <Unit filename="apps/watch/app_main.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/watch/board/br28/board_7014f5_demo/chechong_asr_uart.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/watch/board/br28/board_7014f5_demo/chechong_gps_uart.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/watch/board/br28/board_7014f5_demo/chechong_gps_uart.h" />
 <Unit filename="apps/watch/board/br28/board_7014f5_demo/chechong_lcd.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/watch/board/br28/board_7014f5_demo/chechong_lcd.h" />
 <Unit filename="apps/watch/board/br28/board_7014f5_demo/chechong_joy_auth.c"><Option compilerVer="CC"/></Unit>
