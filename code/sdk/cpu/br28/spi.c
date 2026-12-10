@@ -6,6 +6,7 @@
 #include "generic/gpio.h"
 #include "asm/clock.h"
 #include "asm/spi.h"
+#include "app_config.h"
 
 #pragma bss_seg(".spi.data.bss")
 #pragma data_seg(".spi.data")
@@ -47,8 +48,17 @@
 #define spi_w_reg_dma_cnt(reg, cnt)         ((reg)->CNT = (cnt))
 
 
-#define SPI1_ENABLE   1   //是否使能SPI1，使能后需定义spi1_p_data
-#define SPI2_ENABLE   1   //是否使能SPI2，使能后需定义spi2_p_data
+/* 板级文件只在 TCFG_HW_SPIn_ENABLE 打开时才定义 spi1_p_data / spi2_p_data，
+ * 这里必须跟着板级宏裁剪，否则板级关掉某一路 SPI 时会链接报 undefined reference。 */
+#ifndef TCFG_HW_SPI1_ENABLE
+#define TCFG_HW_SPI1_ENABLE   0
+#endif
+#ifndef TCFG_HW_SPI2_ENABLE
+#define TCFG_HW_SPI2_ENABLE   0
+#endif
+
+#define SPI1_ENABLE   TCFG_HW_SPI1_ENABLE   //是否使能SPI1，使能后需定义spi1_p_data
+#define SPI2_ENABLE   TCFG_HW_SPI2_ENABLE   //是否使能SPI2，使能后需定义spi2_p_data
 
 struct spi_deepsleep_info {
     u8 open;
