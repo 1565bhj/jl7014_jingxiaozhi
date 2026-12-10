@@ -126,6 +126,9 @@ const int CONFIG_VISUAL_BT_RF_POWER_LEVEL    = 0;
 #if (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_ADV)
 const int config_btctler_le_roles    = (LE_ADV);
 const uint64_t config_btctler_le_features = 0;
+#elif (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_CC_SCAN)
+const uint64_t config_btctler_le_features = 0;
+const int config_btctler_le_roles    = LE_SCAN; // Observer: never initiate a connection.
 #elif (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_CLIENT)
 const uint64_t config_btctler_le_features = LE_ENCRYPTION;
 const int config_btctler_le_roles    = (LE_SCAN | LE_INIT | LE_MASTER);

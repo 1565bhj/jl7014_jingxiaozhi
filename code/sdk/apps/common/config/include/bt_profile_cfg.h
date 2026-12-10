@@ -52,13 +52,20 @@
 #define DEF_LE_AUDIO_PERIPHERAL           22
 #define DEF_LE_AUDIO_BROADCASTER          23
 #define DEF_BLE_DEMO_HOGP                 24
+#define DEF_BLE_DEMO_CC_SCAN              25 // board-local scenic observer
 
 #define    LE_AUDIO_EN                    0  //DEF_LE_AUDIO_CENTRAL
 
 //配置选择的demo
 #if TCFG_USER_BLE_ENABLE
 
-#if (SMART_BOX_EN | RCSP_BTMATE_EN)
+#if defined(TCFG_CC_BLE_SCAN_ENABLE) && TCFG_CC_BLE_SCAN_ENABLE
+#if (SMART_BOX_EN || RCSP_BTMATE_EN || TRANS_DATA_EN || LL_SYNC_EN || TUYA_DEMO_EN || RCSP_ADV_EN || BLE_CLIENT_EN || TRANS_MULTI_BLE_EN || ANCS_CLIENT_EN || GFPS_EN || FINDMY_EN)
+#error "Scenic BLE scan requires an exclusive BLE profile; disable the conflicting profile"
+#endif
+#define TCFG_BLE_DEMO_SELECT          DEF_BLE_DEMO_CC_SCAN
+
+#elif (SMART_BOX_EN | RCSP_BTMATE_EN)
 #define TCFG_BLE_DEMO_SELECT          DEF_BLE_DEMO_RCSP_DEMO
 
 #elif TRANS_DATA_EN

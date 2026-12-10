@@ -1619,6 +1619,13 @@ DAC硬件上的连接方式,可选的配置：
 #endif
 
 #ifdef CONFIG_BOARD_CHECHONG
+// Scenic stage 2: BLE observer only; no GATT connections or UART usage.
+#define TCFG_CC_BLE_SCAN_ENABLE             1
+#if TCFG_CC_BLE_SCAN_ENABLE
+#undef TCFG_USER_BLE_ENABLE
+#define TCFG_USER_BLE_ENABLE                1
+#endif
+
 #define TCFG_POWER_HOLD_PORT                IO_PORTC_00
 #define TCFG_POWER_KEY_PORT                 IO_PORTB_01  // V1.1 U1 pin 10, net still labelled PB1/ADKEY
 #define TCFG_POWER_KEY_DEBOUNCE_MS          40

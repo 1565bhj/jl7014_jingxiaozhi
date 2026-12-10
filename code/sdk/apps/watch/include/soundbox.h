@@ -35,7 +35,9 @@
 #define BB_CANCEL_PAGE                                        0xFE  //// bb cancle page
 
 
-#if ((TCFG_USER_BLE_ENABLE)&&(CONFIG_BT_MODE == BT_NORMAL))
+// A scan-only observer has no advertising/phone-app state machine.
+#if ((TCFG_USER_BLE_ENABLE)&&(CONFIG_BT_MODE == BT_NORMAL)) && \
+    !(defined(TCFG_CC_BLE_SCAN_ENABLE) && TCFG_CC_BLE_SCAN_ENABLE)
 
 #if SMART_BOX_EN
 
