@@ -5,6 +5,7 @@
 #include "asm/power/p11.h"
 #include "../uart_v1.h"
 #include "chechong_joy_config.h"
+#if CC_JOY_MODEM_ENABLE
 #if CC_JOY_DEVICE_AUTH
 #include "app_main.h"
 #include "chechong_joy_clock.h"
@@ -2432,4 +2433,5 @@ static int modem_probe_init(void)
 }
 
 late_initcall(modem_probe_init);
+#endif /* CC_JOY_MODEM_ENABLE */
 #endif
