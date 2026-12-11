@@ -45,6 +45,14 @@ static const struct { const char *key, *value; int socket; } settings[] = {
     { "session", "0", 0 }, { "cert", "\"" CA_FILE "\"", 0 },
     { "ssl", "1,2", 1 }, { "encoding", "1,1", 1 }, { "autofree", "0", 1 },
 };
+static const char *stage_name(unsigned state)
+{
+    static const char *const names[] = {
+        "ca_list", "ca_write", "ca_read", "tls_set", "tls_verify",
+        "tls_open", "request_send", "response_wait", "socket_close", "done"
+    };
+    return state < sizeof(names) / sizeof(names[0]) ? names[state] : "unknown";
+}
 static void fail(const char *why) { if (http && !http->error) http->error = why; }
 static int poisoned(const char *why) { fail(why); http->poison = reset_required = 1; return 2; }
 static const char *space(const char *p) { while (*p == ' ' || *p == '\t') p++; return p; }
@@ -227,6 +235,10 @@ int cc_https_line(const char *line)
     if (cc_https_busy() && http->pending && (!strcmp(line,"OK") || !strcmp(line,"ERROR") || !strncmp(line,"+CME ERROR",10))) {
         http->pending=0;http->ack=1;
         if (strcmp(line,"OK")) {
+            /* Terminal errors have no socket ID. Report only while this
+             * client owns the ACK; never log an echoed POST/HEX payload. */
+            printf("[HTTPS] AT error stage=%s setting=%u reply=%s\n",
+                   stage_name(http->state), http->setting, line);
             if (http->state==H_CLOSE && http->peer_closed) http->payload=http->closed=1;
             else fail("at_error");
         }
@@ -243,12 +255,16 @@ int cc_https_line(const char *line)
         if (!has) n=0;
         if (!strncmp(line,"+MIPOPEN:",9) && http->state==H_OPEN) {
             if (!has || http->payload) { poisoned("socket_open_conflict");return 1; }
+            printf("[HTTPS] TLS open host=" HTTP_HOST " socket=%u context=%u result=%u elapsed_ms=%u\n",
+                   (unsigned)HTTP_SOCKET, (unsigned)TLS_CONTEXT, n,
+                   (unsigned)(timer_get_ms() - http->command_at));
             http->payload=1;
             if (n) { fail("tls_open_failed");http->open_requested=0; }
         } else if (!strncmp(line,"+MIPSEND:",9) && http->state==H_SEND) {
             if (!has || http->payload || n!=http->sending) fail("socket_send_length");
             http->payload=1;
         } else if (!strncmp(line,"+MIPCLOSE:",10) && http->state==H_CLOSE) {
+            printf("[HTTPS] socket close id=%u result=%u\n", (unsigned)HTTP_SOCKET, n);
             http->payload=1;if (n) fail("socket_close_failed");else http->closed=1;
         }
         return 1;
@@ -383,6 +399,7 @@ int cc_https_poll(unsigned now,int grant)
     http->command[n]=0;
     if (rc) return poisoned("at_tx");
     http->pending=1;http->command_at=now;http->payload=0;
-    printf("[HTTPS] command stage=%u setting=%u\n",http->state,http->setting);
+    printf("[HTTPS] command stage=%u (%s) setting=%u\n",
+           http->state,stage_name(http->state),http->setting);
     return 1;
 }
