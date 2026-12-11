@@ -8,9 +8,19 @@
  * opening and strict CA/time checks; ML307Y SNI/hostname behaviour needs field
  * validation. Never silently downgrade verification to make a test pass.
  */
+/* A separate build-time control target keeps its host/path/CA together.
+ * Both native probes POST only {}; mode 2 restores the scenic endpoint. */
+#if CC_HTTPS_TEST_ENABLE == 3
+#define HTTP_HOST "httpbin.io"
+#define HTTP_PATH "/post"
+#define CA_FILE "cc_amazon1_v1.cer"
+#include "chechong_https_test_ca.inc"
+#else
 #define HTTP_HOST "wx.aidaoyou.com.cn"
 #define HTTP_PATH "/api.aspx?service=scenic_bt"
 #define CA_FILE "cc_certum_v1.cer"
+#include "chechong_https_ca.inc"
+#endif
 #define HTTP_SOCKET 3
 #define TLS_CONTEXT 2
 #define SEND_BYTES 96U
@@ -20,7 +30,6 @@
 #define OPEN_MS 30000U
 #define RESPONSE_MS 30000U
 #define TOTAL_MS 120000U
-#include "chechong_https_ca.inc"
 
 enum { H_LIST, H_WRITE, H_READ, H_SET, H_VERIFY, H_OPEN, H_SEND, H_REPLY, H_CLOSE, H_DONE };
 enum { N_CREATE = H_DONE + 1, N_SSL, N_SSL_VERIFY, N_CACHE, N_ENCODING,

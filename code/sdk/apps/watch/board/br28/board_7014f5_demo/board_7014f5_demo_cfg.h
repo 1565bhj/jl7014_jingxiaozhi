@@ -1620,10 +1620,10 @@ DAC硬件上的连接方式,可选的配置：
 
 #ifdef CONFIG_BOARD_CHECHONG
 // Stage 3 empty JSON probe, using the existing UART1 modem owner.
-// 0=normal voice, 1=raw TLS socket POST, 2=manual-native MHTTP HTTPS POST.
+// 0=normal voice, 1=scenic socket POST, 2=scenic native POST, 3=httpbin.io native POST.
 // Requires CC_JOY_MODEM_ENABLE=1; test mode never turns modem power on itself.
 #ifndef CC_HTTPS_TEST_ENABLE
-#define CC_HTTPS_TEST_ENABLE                 2
+#define CC_HTTPS_TEST_ENABLE                 3
 #endif
 
 // Scenic stage 2: BLE observer only; no GATT connections or UART usage.

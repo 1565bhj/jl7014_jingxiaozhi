@@ -2138,7 +2138,7 @@ static void modem_tick(void *priv)
     u32 now = timer_get_ms();
 #if CC_HTTPS_TEST_ENABLE
     if (https_service_ready && !https_test_sent) {
-#if CC_HTTPS_TEST_ENABLE == 2
+#if CC_HTTPS_TEST_ENABLE == 2 || CC_HTTPS_TEST_ENABLE == 3
         int queued = cc_https_native_probe_start();
         puts("[HTTPS] probe mode=native MHTTPCREATE/MHTTPCONTENT/MHTTPREQUEST POST\n");
 #else

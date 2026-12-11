@@ -15,7 +15,8 @@ struct cc_https_result {
 int cc_https_post_json(const char *json, unsigned length); /* 0 queued, -1 busy/invalid, -2 offline */
 /* Independent manual-native HTTPS probe. Only POSTs {}, never device data.
  * Reuses CA/context preparation, then MHTTP commands rather than MIP socket.
- * Enabled by CC_HTTPS_TEST_ENABLE=2 and uses the same UART1 owner hooks. */
+ * CC_HTTPS_TEST_ENABLE: 2=scenic endpoint, 3=public echo control target.
+ * Both modes use the same UART1 owner hooks. */
 int cc_https_native_probe_start(void);
 int cc_https_get_result(struct cc_https_result *out); /* 1 ready, 0 pending/idle, -1 NULL */
 void cc_https_release(void); /* Completed requests only. */
