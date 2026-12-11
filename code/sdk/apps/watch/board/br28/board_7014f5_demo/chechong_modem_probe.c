@@ -7,6 +7,9 @@
 #include "chechong_joy_config.h"
 #if CC_JOY_MODEM_ENABLE
 #include "chechong_https.h"
+#if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
+#include "chechong_scenic.h"
+#endif
 #if CC_HTTPS_TEST_ENABLE
 #include "app_main.h"
 #include "chechong_joy_clock.h"
@@ -1263,7 +1266,11 @@ static const char *complete_command(void)
         if (step == TIMEZONE_QUERY) {
             https_service_ready = 1;
             step = SYNC;
+#if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
+            puts("[SCENIC] service ready; one TEST request with MOCK GPS/sample device ID and REAL BLE\n");
+#else
             puts("[HTTPS] service ready; one empty JSON probe, no GPS/BLE/device data\n");
+#endif
             return NULL;
         }
 #endif
@@ -2138,6 +2145,10 @@ static void modem_tick(void *priv)
     u32 now = timer_get_ms();
 #if CC_HTTPS_TEST_ENABLE
     if (https_service_ready && !https_test_sent) {
+#if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
+        int queued = cc_scenic_test_queue(now);
+        if (queued != 1) https_test_sent = 1; /* Wait for fresh BLE; only one submission. */
+#else
 #if CC_HTTPS_TEST_ENABLE == 2 || CC_HTTPS_TEST_ENABLE == 3 || CC_HTTPS_TEST_ENABLE == 4
         int queued = cc_https_native_probe_start();
 #if CC_HTTPS_TEST_ENABLE == 4
@@ -2151,6 +2162,7 @@ static void modem_tick(void *priv)
 #endif
         https_test_sent = 1; /* One attempt; do not flood logs/retry POST on allocation failure. */
         printf("[HTTPS] probe queued rc=%d\n", queued);
+#endif
     }
 #endif
     int https_grant = https_service_ready;
@@ -2179,12 +2191,16 @@ static void modem_tick(void *priv)
         if (cc_https_get_result(&result) == 1) {
             printf("[HTTPS] probe result status=%u bytes=%u transport=%s\n",
                    result.status, result.length, result.error ? result.error : "ok");
+#if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
+            cc_scenic_parse_result(&result);
+#else
             /* Only this opt-in empty request logs a response body. Future
              * business callers own results; normal requests never log JSON. */
             for (unsigned offset = 0; offset < result.length; offset += 96) {
                 unsigned size = MIN(96U, result.length - offset);
                 printf("[HTTPS] probe body %.*s\n", (int)size, result.body + offset);
             }
+#endif
             cc_https_release();
         }
         return;

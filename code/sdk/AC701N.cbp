@@ -1089,6 +1089,8 @@
 <Unit filename="apps/watch/board/br28/board_7014f5_demo/chechong_ble_scan.h" />
 <Unit filename="apps/watch/board/br28/board_7014f5_demo/chechong_https.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/watch/board/br28/board_7014f5_demo/chechong_https.h" />
+<Unit filename="apps/watch/board/br28/board_7014f5_demo/chechong_scenic.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/watch/board/br28/board_7014f5_demo/chechong_scenic.h" />
 <Unit filename="apps/watch/board/br28/board_7014f5_demo/chechong_https_ca.inc" />
 <Unit filename="apps/watch/board/br28/board_7014f5_demo/chechong_https_test_ca.inc" />
 <Unit filename="apps/watch/board/br28/board_7014f5_demo/chechong_lcd.c"><Option compilerVer="CC"/></Unit>
