@@ -23,6 +23,9 @@
 #include "chechong_https_ca.inc"
 
 enum { H_LIST, H_WRITE, H_READ, H_SET, H_VERIFY, H_OPEN, H_SEND, H_REPLY, H_CLOSE, H_DONE };
+enum { N_CREATE = H_DONE + 1, N_SSL, N_SSL_VERIFY, N_CACHE, N_ENCODING,
+       N_HEADER, N_TYPE, N_TIMEOUT, N_CID, N_NORMAL, N_CONTENT, N_REQUEST,
+       N_WAIT, N_READ_HEADER, N_READ_BODY, N_TERM, N_DELETE, N_ECHO };
 enum { P_STATUS, P_HEADERS, P_FIXED, P_CLOSE, P_CHUNK_SIZE, P_CHUNK, P_CHUNK_CR, P_CHUNK_LF, P_TRAILER, P_DONE };
 struct exchange {
     unsigned state, setting, started, command_at, response_at;
@@ -30,6 +33,11 @@ struct exchange {
     unsigned parser, remaining, line_used, interim, ca_read, ca_left, hex_left;
     u8 pending, ack, payload, prompt, ca_sent, listed, peer_closed, closed, poison;
     u8 has_length, chunked, cr, hex_high, request_started, open_requested;
+    u8 native, native_event, native_owned, native_deleted, native_input_sent;
+    u8 native_read_seen;
+    int native_id;
+    unsigned native_error, native_header_size, native_body_size;
+    unsigned native_header_read, native_raw_left, native_read_requested, native_raw_count;
     char command[256];
     char request[CC_HTTPS_REQUEST_MAX + 384];
     char line[1025];
@@ -49,7 +57,11 @@ static const char *stage_name(unsigned state)
 {
     static const char *const names[] = {
         "ca_list", "ca_write", "ca_read", "tls_set", "tls_verify",
-        "tls_open", "request_send", "response_wait", "socket_close", "done"
+        "tls_open", "request_send", "response_wait", "socket_close", "done",
+        "native_create", "native_ssl", "native_ssl_verify", "native_cache", "native_encoding",
+        "native_header", "native_type", "native_timeout", "native_cid", "native_normal",
+        "native_content", "native_post", "native_wait", "native_read_header", "native_read_body",
+        "native_term", "native_delete", "native_echo_off"
     };
     return state < sizeof(names) / sizeof(names[0]) ? names[state] : "unknown";
 }
@@ -164,6 +176,18 @@ int cc_https_post_json(const char *json, unsigned size)
     memcpy(http->request+n,json,size); http->request_size=n+size;
     http->state=H_LIST;http->started=timer_get_ms(); tombstone=1; return 0;
 }
+int cc_https_native_probe_start(void)
+{
+    if (!send_at || reset_required) return -2;
+    if (http) return -1;
+    http=zalloc(sizeof(*http));
+    if (!http) return -1;
+    http->native=1;http->native_id=-1;
+    http->state=N_ECHO;http->started=timer_get_ms();
+    /* No raw socket is opened. HTTP instance IDs are allocated by the modem. */
+    printf("[HTTPS-NATIVE] BEGIN host=" HTTP_HOST " context=%u body_bytes=2\n",(unsigned)TLS_CONTEXT);
+    return 0;
+}
 int cc_https_get_result(struct cc_https_result *out)
 {
     if (!out) return -1;
@@ -182,7 +206,7 @@ void cc_https_unbind(const char *reason)
     if (cc_https_busy()) {
         fail(reason ? reason : "modem_offline");http->state=H_DONE;
         http->pending=http->ack=0;
-        http->ca_left=http->hex_left=0;
+        http->ca_left=http->hex_left=http->native_raw_left=0;
         printf("[HTTPS] ABORT status=%u bytes=%u error=%s reset_required=%u\n",
                http->status,http->body_size,http->error,(unsigned)reset_required);
     }
@@ -190,6 +214,10 @@ void cc_https_unbind(const char *reason)
 int cc_https_owns_socket(int id) { return id==HTTP_SOCKET && tombstone; }
 int cc_https_prompt(u8 c)
 {
+    if (cc_https_busy() && http->native && http->state==N_CONTENT &&
+        http->pending && !http->native_input_sent && c=='>') {
+        http->prompt=1;return 1;
+    }
     if (!http || http->state!=H_WRITE || !http->pending || http->ca_sent || c!='>') return 0;
     http->prompt=1; return 1;
 }
@@ -207,6 +235,112 @@ int cc_https_cert_byte(u8 c)
     if (!http || !http->ca_left) return 0;
     if (http->ca_read>=sizeof(scenic_ca)-1 || c!=(u8)scenic_ca[http->ca_read]) fail("ca_read_mismatch");
     http->ca_read++;http->ca_left--;return 1;
+}
+int cc_https_native_read_header(const char *line)
+{
+    if (!cc_https_busy() || !http->native || !http->pending ||
+        (http->state!=N_READ_HEADER && http->state!=N_READ_BODY) ||
+        strncmp(line,"+MHTTPREAD:",11)) return 0;
+    /* Owner probes at commas. Only the fourth numeric field ends this prefix;
+     * the following data is binary/UTF-8, not a newline-delimited AT reply. */
+    unsigned commas=0;
+    for (const char *q=line;*q;q++) commas+=*q==',';
+    if (commas!=3) return 0;
+    const char *p=line+11;unsigned id,type,unread,count;
+    if (!number(&p,3,&id) || *p++!=',' || !number(&p,1,&type) || *p++!=',' ||
+        !number(&p,8192,&unread) || *p++!=',' || !number(&p,8192,&count) || *p ||
+        (int)id!=http->native_id || type!=(unsigned)(http->state==N_READ_BODY) ||
+        http->native_read_seen) {
+        poisoned("native_read_header");return 1;
+    }
+    http->native_read_seen=1;
+    http->native_raw_left=count;http->native_raw_count=count;
+    unsigned total=type?http->native_body_size:http->native_header_size;
+    unsigned read=type?http->body_size:http->native_header_read;
+    if (!count || count>http->native_read_requested || count>total-read || unread!=total-read-count) {
+        poisoned("native_read_length");
+    }
+    printf("[HTTPS-NATIVE] READ id=%u type=%u unread=%u bytes=%u\n",id,type,unread,count);
+    return 1;
+}
+int cc_https_native_read_byte(u8 c)
+{
+    if (!cc_https_busy() || !http->native_raw_left) return 0;
+    http->native_raw_left--;
+    if (!http->poison) {
+        if (http->state==N_READ_BODY) {
+            if (!c || http->body_size>=CC_HTTPS_BODY_MAX) fail("native_body_nul_or_limit");
+            else { http->body[http->body_size++]=c;http->body[http->body_size]=0; }
+        } else http->native_header_read++;
+    }
+    return 1;
+}
+static const char *native_error_name(unsigned n)
+{
+    switch (n) {
+    case 1:return "dns_failed";case 2:return "server_connect_failed";
+    case 3:return "server_connect_timeout";case 4:return "ssl_handshake_failed";
+    case 5:return "abnormal_disconnect";case 6:return "response_timeout";
+    case 7:return "response_parse_failed";case 8:return "cache_full";
+    case 9:return "data_lost";case 10:return "file_write_failed";
+    default:return "unknown_module_error";
+    }
+}
+static int native_line(const char *line)
+{
+    if (!cc_https_busy() || !http->native) return 0;
+    if (http->state==N_CREATE && http->pending && !strncmp(line,"+MHTTPCREATE:",13)) {
+        const char *p=line+13;unsigned id;
+        if (!number(&p,3,&id) || *p || http->native_id>=0) poisoned("native_create_result");
+        else {
+            http->native_id=id;http->native_owned=1;http->payload=1;
+            printf("[HTTPS-NATIVE] CREATED id=%u\n",id);
+        }
+        return 1;
+    }
+    if (http->state==N_SSL_VERIFY && http->pending && !strncmp(line,"+MHTTPCFG:",10)) {
+        const char *p=space(line+10);unsigned id,enabled,context;
+        if (strncmp(p,"\"ssl\",",6)) { fail("native_ssl_readback");return 1; }
+        p+=6;
+        if (!number(&p,3,&id) || *p++!=',' || !number(&p,1,&enabled) || *p++!=',' ||
+            !number(&p,5,&context) || *p || (int)id!=http->native_id || enabled!=1 || context!=TLS_CONTEXT)
+            fail("native_ssl_readback");
+        else http->payload=1;
+        return 1;
+    }
+    if (!strncmp(line,"+MHTTPURC:",10)) {
+        const char *p=space(line+10);int recv=!strncmp(p,"\"recv\",",7);
+        int err=!strncmp(p,"\"err\",",6);
+        if (!recv && !err) { fail("native_unexpected_urc");return 1; }
+        p+=recv?7:6;unsigned id,value;
+        if (!number(&p,3,&id)) { poisoned("native_urc_id");return 1; }
+        if ((int)id!=http->native_id) return 0;
+        if (*p++!=',' || !number(&p,recv?599:255,&value)) { fail("native_urc_format");return 1; }
+        if (http->state==N_TERM || http->state==N_DELETE) return 1; /* Final URC after cancellation. */
+        if ((http->state!=N_REQUEST && http->state!=N_WAIT) || http->native_event) {
+            fail("native_event_conflict");return 1;
+        }
+        if (err) {
+            if (!value || *p) fail("native_error_format");
+            else {
+                http->native_error=value;http->native_event=1;
+                fail(native_error_name(value));
+                printf("[HTTPS-NATIVE] URC err id=%u code=%u reason=%s\n",id,value,native_error_name(value));
+            }
+        } else {
+            unsigned headers,body;
+            if (value<200 || *p++!=',' || !number(&p,8192,&headers) || *p++!=',' ||
+                !number(&p,CC_HTTPS_BODY_MAX,&body) || *p || headers+body>8192 || !headers)
+                fail("native_recv_format_or_limit");
+            else {
+                http->status=value;http->native_header_size=headers;http->native_body_size=body;
+                http->native_event=1;
+                printf("[HTTPS-NATIVE] URC recv id=%u status=%u header_bytes=%u body_bytes=%u\n",id,value,headers,body);
+            }
+        }
+        return 1;
+    }
+    return 0;
 }
 int cc_https_receive_begin(int id,int length)
 {
@@ -231,6 +365,7 @@ void cc_https_receive_hex(u8 c)
 int cc_https_line(const char *line)
 {
     const char *p=NULL;unsigned id,n;
+    if (native_line(line)) return 1;
     if (cc_https_busy() && http->pending && !strcmp(line,http->command)) return 1;
     if (cc_https_busy() && http->pending && (!strcmp(line,"OK") || !strcmp(line,"ERROR") || !strncmp(line,"+CME ERROR",10))) {
         http->pending=0;http->ack=1;
@@ -240,7 +375,8 @@ int cc_https_line(const char *line)
             printf("[HTTPS] AT error stage=%s setting=%u reply=%s\n",
                    stage_name(http->state), http->setting, line);
             if (http->state==H_CLOSE && http->peer_closed) http->payload=http->closed=1;
-            else fail("at_error");
+            else if (http->native && http->state==N_DELETE) poisoned("native_delete_failed");
+            else if (!(http->native && http->state==N_TERM)) fail("at_error");
         }
         return 1;
     }
@@ -313,6 +449,12 @@ int cc_https_line(const char *line)
 static void done(void)
 {
     http->state=H_DONE;
+    if (http->native) {
+        printf("[HTTPS-NATIVE] END id=%d status=%u bytes=%u module_error=%u error=%s cleanup=%s\n",
+               http->native_id,http->status,http->body_size,http->native_error,
+               http->error?http->error:"none",http->native_deleted?"deleted":http->native_owned?"unconfirmed":"not_created");
+        return;
+    }
     printf("[HTTPS] END status=%u bytes=%u error=%s cleanup=%s\n",http->status,http->body_size,http->error?http->error:"none",!http->open_requested?"not_opened":http->closed?"closed":"unconfirmed");
 }
 int cc_https_poll(unsigned now,int grant)
@@ -329,10 +471,27 @@ int cc_https_poll(unsigned now,int grant)
             if (rc<0) return poisoned("ca_tx");
             http->ca_sent=1;http->command_at=now;
         }
+        if (http->native && http->state==N_CONTENT && http->prompt && !http->native_input_sent) {
+            /* Exact-length prompt mode, no quotes/CR/CTRL-Z in the data. */
+            int rc=send_at((const u8 *)"{}",2);
+            if (rc>0) return 1;
+            if (rc<0) return poisoned("native_content_tx");
+            http->native_input_sent=1;http->command_at=now;
+        }
         return 1;
     }
     if (now-http->started>TOTAL_MS) fail("transaction_timeout");
-    if (http->error && http->state!=H_CLOSE) {
+    if (http->native && http->error && http->state!=N_TERM && http->state!=N_DELETE) {
+        if (http->ca_left || http->native_raw_left) return poisoned("native_raw_incomplete");
+        if (!http->native_owned) {
+            /* CREATE accepted without an ID may have allocated an instance. */
+            if (http->state==N_CREATE && http->ack) return poisoned("native_create_uncertain");
+            done();return 0;
+        }
+        http->state=http->request_started?N_TERM:N_DELETE;
+        http->ack=http->payload=0;
+    }
+    if (!http->native && http->error && http->state!=H_CLOSE) {
         if (http->ca_left) return poisoned("ca_read_incomplete");
         if (!http->open_requested) { done();return 0; }
         if (http->state==H_OPEN && !http->payload) return poisoned("open_state_uncertain");
@@ -353,15 +512,47 @@ int cc_https_poll(unsigned now,int grant)
         case H_SET:http->state=H_VERIFY;break;
         case H_VERIFY:
             if (!http->payload) { fail("tls_readback_missing");break; }
-            http->state=++http->setting<sizeof(settings)/sizeof(settings[0])?H_SET:H_OPEN;break;
+            http->setting++;
+            if (http->native) http->state=http->setting<7?H_SET:N_CREATE;
+            else http->state=http->setting<sizeof(settings)/sizeof(settings[0])?H_SET:H_OPEN;
+            break;
         case H_OPEN:http->state=H_SEND;break;
         case H_SEND:http->sent+=http->sending;
             if (http->sent==http->request_size) { http->state=H_REPLY;http->response_at=now; }break;
         case H_CLOSE:if (!http->closed) return poisoned("close_unconfirmed");done();return 0;
+        case N_CREATE:
+            if (!http->payload || !http->native_owned) return poisoned("native_create_missing_id");
+            http->state=N_SSL;break;
+        case N_SSL:http->state=N_SSL_VERIFY;break;
+        case N_SSL_VERIFY:
+            if (!http->payload) { fail("native_ssl_missing");break; }
+            http->state=N_CACHE;break;
+        case N_CACHE:case N_ENCODING:case N_HEADER:case N_TYPE:case N_TIMEOUT:case N_CID:case N_NORMAL:
+            http->state++;break;
+        case N_CONTENT:
+            if (!http->native_input_sent) { fail("native_content_prompt_missing");break; }
+            http->state=N_REQUEST;break;
+        case N_REQUEST:http->state=N_WAIT;break;
+        case N_READ_HEADER:case N_READ_BODY:
+            if (!http->native_read_seen || http->native_raw_left) return poisoned("native_read_incomplete");
+            if (http->state==N_READ_HEADER && http->native_header_read==http->native_header_size)
+                http->state=http->native_body_size?N_READ_BODY:N_DELETE;
+            else if (http->state==N_READ_BODY && http->body_size==http->native_body_size) http->state=N_DELETE;
+            http->native_read_seen=0;
+            break;
+        case N_TERM:http->state=N_DELETE;break;
+        case N_DELETE:http->native_owned=0;http->native_deleted=1;done();return 0;
+        case N_ECHO:http->state=H_LIST;break;
         }
         http->payload=0;
     }
-    if (http->error && http->state!=H_CLOSE) return 0;
+    if (http->error && http->state!=H_CLOSE && http->state!=N_TERM && http->state!=N_DELETE) return 0;
+    if (http->native && http->state==N_WAIT) {
+        if (http->native_event) http->state=N_READ_HEADER;
+        else if (now-http->response_at>=100000U) {
+            fail("native_response_timeout");http->state=N_TERM;
+        } else return 0;
+    }
     if (http->state==H_REPLY) {
         if (http->parser==P_DONE && !http->hex_left) http->state=H_CLOSE;
         else if (now-http->response_at>=RESPONSE_MS) { fail("http_response_timeout");http->state=H_CLOSE; }
@@ -391,6 +582,30 @@ int cc_https_poll(unsigned now,int grant)
         http->command[n++]='\"';http->command[n]=0;http->request_started=1;break;
     }
     case H_CLOSE:n=snprintf(http->command,sizeof(http->command),"AT+MIPCLOSE=3");break;
+    case N_CREATE:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCREATE=\"https://" HTTP_HOST ":443\"");break;
+    case N_SSL:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"ssl\",%d,1,%u",http->native_id,(unsigned)TLS_CONTEXT);break;
+    case N_SSL_VERIFY:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"ssl\",%d",http->native_id);break;
+    case N_CACHE:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"cached\",%d,1,8192",http->native_id);break;
+    case N_ENCODING:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"encoding\",%d,0,0",http->native_id);break;
+    case N_HEADER:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"header\",%d,\"Connection: close\"",http->native_id);break;
+    case N_TYPE:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPHEADER=%d,0,0,\"Content-Type: application/json; charset=utf-8\"",http->native_id);break;
+    case N_TIMEOUT:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"timeout\",%d,60,30,10",http->native_id);break;
+    case N_CID:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"cid\",%d,1",http->native_id);break;
+    case N_NORMAL:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"chunked\",%d,0",http->native_id);break;
+    case N_CONTENT:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCONTENT=%d,0,2",http->native_id);http->prompt=0;break;
+    case N_REQUEST:
+        n=snprintf(http->command,sizeof(http->command),"AT+MHTTPREQUEST=%d,2,0,\"" HTTP_PATH "\"",http->native_id);
+        http->request_started=1;http->response_at=now;break;
+    case N_READ_HEADER:case N_READ_BODY: {
+        unsigned type=http->state==N_READ_BODY;
+        unsigned left=type?http->native_body_size-http->body_size:http->native_header_size-http->native_header_read;
+        http->native_read_requested=MIN(128U,left);
+        n=snprintf(http->command,sizeof(http->command),"AT+MHTTPREAD=%d,%u,%u",http->native_id,type,http->native_read_requested);
+        break;
+    }
+    case N_TERM:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPTERM=%d",http->native_id);break;
+    case N_DELETE:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPDEL=%d",http->native_id);break;
+    case N_ECHO:n=snprintf(http->command,sizeof(http->command),"ATE0");break;
     default:return 0;
     }
     if (n<=0 || (unsigned)n+1>=sizeof(http->command)) return poisoned("at_command_size");
@@ -399,6 +614,10 @@ int cc_https_poll(unsigned now,int grant)
     http->command[n]=0;
     if (rc) return poisoned("at_tx");
     http->pending=1;http->command_at=now;http->payload=0;
+    if (http->native && http->state>=N_CREATE) {
+        /* Native probe commands contain neither credentials nor user data. */
+        printf("[HTTPS-NATIVE] TX %s\n",http->command);
+    }
     printf("[HTTPS] command stage=%u (%s) setting=%u\n",
            http->state,stage_name(http->state),http->setting);
     return 1;

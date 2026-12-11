@@ -1619,10 +1619,11 @@ DAC硬件上的连接方式,可选的配置：
 #endif
 
 #ifdef CONFIG_BOARD_CHECHONG
-// Stage 3 test: with CC_JOY_MODEM_ENABLE=1, POST {} once via the shared owner.
-// 0 keeps normal JoyInside scheduling; this switch never enables modem power.
+// Stage 3 empty JSON probe, using the existing UART1 modem owner.
+// 0=normal voice, 1=raw TLS socket POST, 2=manual-native MHTTP HTTPS POST.
+// Requires CC_JOY_MODEM_ENABLE=1; test mode never turns modem power on itself.
 #ifndef CC_HTTPS_TEST_ENABLE
-#define CC_HTTPS_TEST_ENABLE                 0
+#define CC_HTTPS_TEST_ENABLE                 2
 #endif
 
 // Scenic stage 2: BLE observer only; no GATT connections or UART usage.

@@ -2047,10 +2047,13 @@ static void modem_tick(void *priv)
     for (int i = 0; i < n; i++) {
         u8 c = modem_rx_chunk[i];
         if (cc_https_cert_byte(c)) continue;
+        if (cc_https_native_read_byte(c)) continue;
         if (!used && cc_https_prompt(c)) continue;
         if (c == ',' && !drop_line && used >= 12) {
             line[used] = 0;
-            if (cc_https_cert_header(line)) { used = 0; continue; }
+            if (cc_https_cert_header(line) || cc_https_native_read_header(line)) {
+                used = 0; continue;
+            }
         }
         if (rtcp_active) {
             accept_rtcp_digit(c);
@@ -2135,7 +2138,13 @@ static void modem_tick(void *priv)
     u32 now = timer_get_ms();
 #if CC_HTTPS_TEST_ENABLE
     if (https_service_ready && !https_test_sent) {
+#if CC_HTTPS_TEST_ENABLE == 2
+        int queued = cc_https_native_probe_start();
+        puts("[HTTPS] probe mode=native MHTTPCREATE/MHTTPCONTENT/MHTTPREQUEST POST\n");
+#else
         int queued = cc_https_post_json("{}", 2);
+        puts("[HTTPS] probe mode=socket MIPOPEN/MIPSEND POST\n");
+#endif
         https_test_sent = 1; /* One attempt; do not flood logs/retry POST on allocation failure. */
         printf("[HTTPS] probe queued rc=%d\n", queued);
     }
