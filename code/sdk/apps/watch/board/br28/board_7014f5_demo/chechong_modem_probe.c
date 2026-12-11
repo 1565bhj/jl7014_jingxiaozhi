@@ -6,6 +6,11 @@
 #include "../uart_v1.h"
 #include "chechong_joy_config.h"
 #if CC_JOY_MODEM_ENABLE
+#include "chechong_https.h"
+#if CC_HTTPS_TEST_ENABLE
+#include "app_main.h"
+#include "chechong_joy_clock.h"
+#endif
 #if CC_JOY_DEVICE_AUTH
 #include "app_main.h"
 #include "chechong_joy_clock.h"
@@ -98,6 +103,8 @@ static const struct {
 static char tls_config_command[96];
 #if CC_JOY_DEVICE_AUTH
 static u8 voice_phase;
+#endif
+#if CC_JOY_DEVICE_AUTH || CC_HTTPS_TEST_ENABLE
 static char modem_clock_line[48];
 static u32 modem_clock_tick;
 static unsigned long long modem_utc_ms;
@@ -230,7 +237,18 @@ struct ws_transport {
 };
 static struct ws_transport *ws_tx;
 #endif
-static u8 rtcp_active, rtcp_ours;
+static u8 rtcp_active, rtcp_ours, rtcp_https;
+static u8 https_service_ready, https_test_sent;
+/* The shared owner copies even CA data into a stable aligned DMA buffer. */
+static u8 https_dma[2048] __attribute__((aligned(4)));
+static int https_owner_send(const unsigned char *data, unsigned size)
+{
+    if (!size || size > sizeof(https_dma)) return -1;
+    if (uart_is_send_complete(UART_NUM_1) != 1) return 1;
+    memcpy(https_dma, data, size);
+    return uart_send_bytes(UART_NUM_1, https_dma, size) == size ? 0 : -1;
+}
+
 static unsigned rtcp_hex_left;
 static u8 rtcp_high;
 /* Allow a complete echoed inline hex command, including its AT prefix. */
@@ -296,7 +314,7 @@ void chechong_dialog_wake(void)
         }
     }
 #else
-    if (dialog_state != DIALOG_IDLE || app_var.goto_poweroff_flag) {
+    if (dialog_state != DIALOG_IDLE || app_var.goto_poweroff_flag || cc_https_busy()) {
         puts("[JD-MIC] wake ignored: busy\n");
         return;
     }
@@ -387,6 +405,12 @@ static void set_native_step(u8 next)
 
 static void finish_probe(const char *reason)
 {
+#if CC_JOY_DUPLEX
+    /* If the voice owner exits while socket 3 is live, a modem reboot must
+     * release that socket before any later transaction can reuse its ID. */
+    if (cc_https_busy()) reboot_before_retry = 1;
+#endif
+    cc_https_unbind(reason ? reason : "modem_session_finished");
     if (reason && native_owned && step < NATIVE_DELETE &&
         strcmp(reason, "modem_restarted") && strcmp(reason, "poweroff")) {
         printf("[4G] Native HTTPS failure cmd=%s reason=%s\n", step_command(step), reason);
@@ -1220,7 +1244,7 @@ static const char *complete_command(void)
         return NULL;
     }
     if (step >= CLOCK_QUERY && step <= SSL_CERT_LIST) {
-#if CC_JOY_DEVICE_AUTH
+#if CC_JOY_DEVICE_AUTH || CC_HTTPS_TEST_ENABLE
         if ((step == CLOCK_QUERY && !modem_clock_line[0]) || (step == TIMEZONE_QUERY && !modem_utc_ms)) {
             return "network_clock_missing";
         }
@@ -1235,6 +1259,14 @@ static const char *complete_command(void)
             step = ca_exists ? CA_READ : CA_WRITE;
             return NULL;
         }
+#if CC_HTTPS_TEST_ENABLE
+        if (step == TIMEZONE_QUERY) {
+            https_service_ready = 1;
+            step = SYNC;
+            puts("[HTTPS] service ready; one empty JSON probe, no GPS/BLE/device data\n");
+            return NULL;
+        }
+#endif
 #if CC_JOY_DUPLEX
         if (step == TIMEZONE_QUERY) {
             step = SSL_CERT_LIST;
@@ -1296,7 +1328,10 @@ static const char *complete_command(void)
         if (!cid1_has_address) {
             return "cid1_no_active_ip";
         }
-#if CC_JOY_DUPLEX
+#if CC_JOY_DUPLEX || CC_HTTPS_TEST_ENABLE
+        cc_https_bind(https_owner_send);
+#endif
+#if CC_JOY_DUPLEX || CC_HTTPS_TEST_ENABLE
         /* MIPOPEN resolves the signed API and voice hostnames itself. */
         step = CLOCK_QUERY;
         attempts = 0;
@@ -1442,7 +1477,8 @@ static int begin_rtcp(void)
     }
     int length = data_length(p, 65535);
     rtcp_active = 1;
-    rtcp_ours = id == tls_socket() && step == HTTPS_HEAD;
+    rtcp_https = cc_https_receive_begin(id, length);
+    rtcp_ours = !rtcp_https && id == tls_socket() && step == HTTPS_HEAD;
     rtcp_hex_left = length < 0 ? 0 : 2 * (unsigned)length;
 #if CC_JOY_DEVICE_AUTH
     int sent = ws_tx && ws_tx->sent_any;
@@ -1458,6 +1494,7 @@ static int begin_rtcp(void)
 
 static int expect_socket_urc(void)
 {
+    if (cc_https_owns_socket(3)) return 1;
 #if CC_JOY_DEVICE_AUTH
     /* An rtcp record may arrive after socket 2 closes, even while configuring
      * socket 1. Consume its hex without leaking its contents into AT logs. */
@@ -1469,6 +1506,11 @@ static int expect_socket_urc(void)
 
 static void accept_rtcp_digit(u8 c)
 {
+    if (rtcp_https) {
+        cc_https_receive_hex(c);
+        if (c == '\r' || c == '\n') rtcp_active = rtcp_https = 0;
+        return;
+    }
     if (c == '\r' || c == '\n') {
         if (rtcp_ours && rtcp_hex_left) {
             fail_http("http_receive_length");
@@ -1646,6 +1688,15 @@ static const char *accept_native_line(void)
 
 static const char *accept_line(void)
 {
+    if (!strcmp(line, "+MATREADY") && cc_https_busy()) cc_https_unbind("modem_restarted");
+    if (cc_https_line(line)) return NULL;
+    if (https_service_ready) {
+        if (!strcmp(line, "+MATREADY")) {
+            cc_https_unbind("modem_restarted");
+            return "modem_restarted";
+        }
+        return NULL;
+    }
 #if CC_JOY_DUPLEX
     if (step == MODEM_REBOOT) {
         if (attempts && !strcmp(line, "+MATREADY")) {
@@ -1844,7 +1895,7 @@ static const char *accept_line(void)
     }
     if (step >= CLOCK_QUERY && step <= SSL_CERT_LIST) {
         printf("[4G] diagnostic cmd=%s RX %s\n", step_command(step), line);
-#if CC_JOY_DEVICE_AUTH
+#if CC_JOY_DEVICE_AUTH || CC_HTTPS_TEST_ENABLE
         if (step == CLOCK_QUERY && !strncmp(line, "+CCLK:", 6)) {
             if (modem_clock_line[0] || strlen(line) >= sizeof(modem_clock_line)) {
                 return "network_clock_invalid";
@@ -1912,7 +1963,7 @@ static void modem_tick(void *priv)
         puts("[JD-DUPLEX] wake expired; say wake word again\n");
     }
 #endif
-    if (dialog_state != DIALOG_NETWORK) {
+    if (dialog_state != DIALOG_NETWORK && !cc_https_busy()) {
         /* Drain unsolicited modem messages while the UART is not in a command
          * transaction, including any final OK from the previous close. */
         uart_recv_bytes(UART_NUM_1, modem_rx_chunk, sizeof(modem_rx_chunk));
@@ -1948,7 +1999,7 @@ static void modem_tick(void *priv)
         return;
     }
 #endif
-#if CC_JOY_DEVICE_AUTH
+#if CC_JOY_DEVICE_AUTH || CC_HTTPS_TEST_ENABLE
     if (app_var.goto_poweroff_flag) {
         /* Soft poweroff releases the modem rail. Stop scheduling further writes. */
         finish_probe("poweroff");
@@ -1958,6 +2009,13 @@ static void modem_tick(void *priv)
     int n = uart_recv_bytes(UART_NUM_1, modem_rx_chunk, sizeof(modem_rx_chunk));
     if (n < 0 || rx_overflow) {
         const char *reason = n < 0 ? "rx_error" : "rx_overflow";
+        if (cc_https_busy()) {
+#if CC_JOY_DUPLEX
+            reboot_before_retry = 1;
+#endif
+            finish_probe(reason);
+            return;
+        }
         if (step == HTTPS_HEAD) {
             fail_http(reason);
         } else if (native_owned) {
@@ -1988,6 +2046,12 @@ static void modem_tick(void *priv)
     }
     for (int i = 0; i < n; i++) {
         u8 c = modem_rx_chunk[i];
+        if (cc_https_cert_byte(c)) continue;
+        if (!used && cc_https_prompt(c)) continue;
+        if (c == ',' && !drop_line && used >= 12) {
+            line[used] = 0;
+            if (cc_https_cert_header(line)) { used = 0; continue; }
+        }
         if (rtcp_active) {
             accept_rtcp_digit(c);
             continue;
@@ -2069,6 +2133,54 @@ static void modem_tick(void *priv)
     /* A TLS open result in this batch can start an exchange. Sample after RX
      * so unsigned elapsed time stays valid even when the tick rolls over. */
     u32 now = timer_get_ms();
+#if CC_HTTPS_TEST_ENABLE
+    if (https_service_ready && !https_test_sent) {
+        int queued = cc_https_post_json("{}", 2);
+        https_test_sent = 1; /* One attempt; do not flood logs/retry POST on allocation failure. */
+        printf("[HTTPS] probe queued rc=%d\n", queued);
+    }
+#endif
+    int https_grant = https_service_ready;
+#if CC_JOY_LIVE_MIC
+    https_grant |= dialog_state != DIALOG_NETWORK;
+#endif
+#if CC_JOY_DUPLEX
+    /* New scenic commands yield to live mic/voice traffic. Their current AT
+     * ACK still owns the UART, and incoming voice socket bytes keep flowing. */
+    https_grant |= step == HTTPS_HEAD && voice_phase && ws_tx && ws_tx->standby_ready &&
+                   !ws_tx->mic_started && !wake_pending && !ws_tx->queued;
+#endif
+    https_grant = https_grant && !waiting && !attempts && !rtcp_active && !used &&
+                  uart_is_send_complete(UART_NUM_1) == 1;
+    int https_lease = cc_https_poll(now, https_grant);
+    if (https_lease == 2) {
+#if CC_JOY_DUPLEX
+        reboot_before_retry = 1;
+#endif
+        finish_probe("https_at_state_uncertain_reset_required");
+        return;
+    }
+#if CC_HTTPS_TEST_ENABLE
+    if (https_service_ready) {
+        struct cc_https_result result;
+        if (cc_https_get_result(&result) == 1) {
+            printf("[HTTPS] probe result status=%u bytes=%u transport=%s\n",
+                   result.status, result.length, result.error ? result.error : "ok");
+            /* Only this opt-in empty request logs a response body. Future
+             * business callers own results; normal requests never log JSON. */
+            for (unsigned offset = 0; offset < result.length; offset += 96) {
+                unsigned size = MIN(96U, result.length - offset);
+                printf("[HTTPS] probe body %.*s\n", (int)size, result.body + offset);
+            }
+            cc_https_release();
+        }
+        return;
+    }
+#endif
+    if (https_lease) return;
+#if CC_JOY_LIVE_MIC
+    if (dialog_state != DIALOG_NETWORK) return;
+#endif
     if (step == NATIVE_REQUEST && attempts) {
         if (native_request_ok && (native_status || native_err)) {
             native_result = native_err ? "module_error" : "http";

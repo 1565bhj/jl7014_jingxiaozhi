@@ -711,6 +711,7 @@ c_SRC_FILES := \
 	apps/watch/board/br28/board_7014f5_demo/chechong_asr_uart.c \
 	apps/watch/board/br28/board_7014f5_demo/chechong_gps_uart.c \
 	apps/watch/board/br28/board_7014f5_demo/chechong_ble_scan.c \
+	apps/watch/board/br28/board_7014f5_demo/chechong_https.c \
 	apps/watch/board/br28/board_7014f5_demo/chechong_lcd.c \
 	apps/watch/board/br28/board_7014f5_demo/chechong_joy_auth.c \
 	apps/watch/board/br28/board_7014f5_demo/chechong_joy_ws.c \

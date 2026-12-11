@@ -44,6 +44,17 @@ typedef char cc_joy_require_credentials[
 #define CC_JOY_DUPLEX 0
 #endif
 
+/* The HTTPS-only probe shares UART1 bootstrap but must not start the cloud
+ * voice session. It is opt-in and never turns the board's modem switch on. */
+#if defined(CC_HTTPS_TEST_ENABLE) && CC_HTTPS_TEST_ENABLE
+#undef CC_JOY_DEVICE_AUTH
+#define CC_JOY_DEVICE_AUTH 0
+#undef CC_JOY_LIVE_MIC
+#define CC_JOY_LIVE_MIC 0
+#undef CC_JOY_DUPLEX
+#define CC_JOY_DUPLEX 0
+#endif
+
 /* Set to 0 to replay the fixed-question integration test on a configured board. */
 #ifndef CC_JOY_LIVE_MIC
 #define CC_JOY_LIVE_MIC CC_JOY_DEVICE_AUTH

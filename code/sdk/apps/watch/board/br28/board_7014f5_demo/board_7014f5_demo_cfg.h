@@ -1619,6 +1619,12 @@ DAC硬件上的连接方式,可选的配置：
 #endif
 
 #ifdef CONFIG_BOARD_CHECHONG
+// Stage 3 test: with CC_JOY_MODEM_ENABLE=1, POST {} once via the shared owner.
+// 0 keeps normal JoyInside scheduling; this switch never enables modem power.
+#ifndef CC_HTTPS_TEST_ENABLE
+#define CC_HTTPS_TEST_ENABLE                 0
+#endif
+
 // Scenic stage 2: BLE observer only; no GATT connections or UART usage.
 #define TCFG_CC_BLE_SCAN_ENABLE             1
 #if TCFG_CC_BLE_SCAN_ENABLE

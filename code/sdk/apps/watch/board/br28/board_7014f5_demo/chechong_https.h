@@ -1,0 +1,36 @@
+#ifndef CHECHONG_HTTPS_H
+#define CHECHONG_HTTPS_H
+
+/* All calls run in app_core. One copied request at a time. No automatic POST
+ * retry: after a network failure the server may already have handled it. */
+#define CC_HTTPS_REQUEST_MAX 2048U
+#define CC_HTTPS_BODY_MAX 8192U
+struct cc_https_result {
+    int ready;
+    unsigned status; /* Non-2xx is still a valid HTTP transport result. */
+    unsigned length;
+    const char *body; /* Owned until release. */
+    const char *error; /* NULL iff framing, transport AND cleanup succeeded. */
+};
+int cc_https_post_json(const char *json, unsigned length); /* 0 queued, -1 busy/invalid, -2 offline */
+int cc_https_get_result(struct cc_https_result *out); /* 1 ready, 0 pending/idle, -1 NULL */
+void cc_https_release(void); /* Completed requests only. */
+
+/* Called only by the existing UART1 owner, never a second modem driver.
+ * send must COPY into stable DMA memory. poll returns 1 while owning an AT
+ * acknowledgement, 2 if ambiguous replies require modem reset. grant permits
+ * a NEW command; a pending command always retains its acknowledgement lease.
+ */
+void cc_https_bind(int (*send)(const unsigned char *, unsigned));
+void cc_https_unbind(const char *reason);
+int cc_https_busy(void);
+int cc_https_poll(unsigned now, int grant);
+int cc_https_line(const char *line);
+int cc_https_prompt(unsigned char c);
+int cc_https_cert_header(const char *line);
+int cc_https_cert_byte(unsigned char c);
+int cc_https_receive_begin(int socket, int length);
+void cc_https_receive_hex(unsigned char c);
+int cc_https_owns_socket(int socket);
+
+#endif
