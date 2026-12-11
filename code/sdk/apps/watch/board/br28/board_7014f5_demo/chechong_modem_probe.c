@@ -2177,6 +2177,9 @@ static void modem_tick(void *priv)
 #endif
     https_grant = https_grant && !waiting && !attempts && !rtcp_active && !used &&
                   uart_is_send_complete(UART_NUM_1) == 1;
+    /* JSON construction/logging may queue an exchange AFTER the earlier
+     * timestamp. Refresh now so now-started cannot underflow on its first poll. */
+    now = timer_get_ms();
     int https_lease = cc_https_poll(now, https_grant);
     if (https_lease == 2) {
 #if CC_JOY_DUPLEX
