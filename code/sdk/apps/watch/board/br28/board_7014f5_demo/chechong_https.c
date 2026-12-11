@@ -34,7 +34,8 @@
 enum { H_LIST, H_WRITE, H_READ, H_SET, H_VERIFY, H_OPEN, H_SEND, H_REPLY, H_CLOSE, H_DONE };
 enum { N_CREATE = H_DONE + 1, N_SSL, N_SSL_VERIFY, N_CACHE, N_ENCODING,
        N_HEADER, N_TYPE, N_TIMEOUT, N_CID, N_NORMAL, N_CONTENT, N_REQUEST,
-       N_WAIT, N_READ_HEADER, N_READ_BODY, N_TERM, N_DELETE, N_ECHO };
+       N_WAIT, N_READ_HEADER, N_READ_BODY, N_TERM, N_DELETE, N_ECHO,
+       N_CIPHER_LIST, N_CIPHER_CURRENT };
 enum { P_STATUS, P_HEADERS, P_FIXED, P_CLOSE, P_CHUNK_SIZE, P_CHUNK, P_CHUNK_CR, P_CHUNK_LF, P_TRAILER, P_DONE };
 struct exchange {
     unsigned state, setting, started, command_at, response_at;
@@ -70,7 +71,8 @@ static const char *stage_name(unsigned state)
         "native_create", "native_ssl", "native_ssl_verify", "native_cache", "native_encoding",
         "native_header", "native_type", "native_timeout", "native_cid", "native_normal",
         "native_content", "native_post", "native_wait", "native_read_header", "native_read_body",
-        "native_term", "native_delete", "native_echo_off"
+        "native_term", "native_delete", "native_echo_off",
+        "native_cipher_list", "native_cipher_current"
     };
     return state < sizeof(names) / sizeof(names[0]) ? names[state] : "unknown";
 }
@@ -298,6 +300,16 @@ static const char *native_error_name(unsigned n)
 static int native_line(const char *line)
 {
     if (!cc_https_busy() || !http->native) return 0;
+    /* Read-only diagnostics run before the probe. Keep the module's raw
+     * capability/current-setting replies; these are not negotiated results. */
+    if (http->pending && http->state==N_CIPHER_LIST && !strncmp(line,"+MSSLCIPHER:",12)) {
+        printf("[HTTPS-DIAG] supported reply=%s\n",line);
+        http->payload=1;return 1;
+    }
+    if (http->pending && http->state==N_CIPHER_CURRENT && !strncmp(line,"+MSSLCFG:",9)) {
+        printf("[HTTPS-DIAG] configured reply=%s\n",line);
+        http->payload=1;return 1;
+    }
     if (http->state==N_CREATE && http->pending && !strncmp(line,"+MHTTPCREATE:",13)) {
         const char *p=line+13;unsigned id;
         if (!number(&p,3,&id) || *p || http->native_id>=0) poisoned("native_create_result");
@@ -384,6 +396,11 @@ int cc_https_line(const char *line)
             printf("[HTTPS] AT error stage=%s setting=%u reply=%s\n",
                    stage_name(http->state), http->setting, line);
             if (http->state==H_CLOSE && http->peer_closed) http->payload=http->closed=1;
+            else if (http->native && (http->state==N_CIPHER_LIST || http->state==N_CIPHER_CURRENT)) {
+                /* Some firmware rejects capability queries. Its terminal
+                 * ERROR is synchronized, so retain the known-good POST test. */
+                printf("[HTTPS-DIAG] query rejected stage=%s reply=%s\n",stage_name(http->state),line);
+            }
             else if (http->native && http->state==N_DELETE) poisoned("native_delete_failed");
             else if (!(http->native && http->state==N_TERM)) fail("at_error");
         }
@@ -551,7 +568,13 @@ int cc_https_poll(unsigned now,int grant)
             break;
         case N_TERM:http->state=N_DELETE;break;
         case N_DELETE:http->native_owned=0;http->native_deleted=1;done();return 0;
-        case N_ECHO:http->state=H_LIST;break;
+        case N_ECHO:
+            puts("[HTTPS-DIAG] target TLS1.2 suite=0xC030 ECDHE-RSA-AES256-GCM-SHA384; queries only\n");
+            http->state=N_CIPHER_LIST;break;
+        case N_CIPHER_LIST:case N_CIPHER_CURRENT:
+            if (!http->payload) printf("[HTTPS-DIAG] no query data stage=%s; capability/configuration unknown\n",stage_name(http->state));
+            http->state=http->state==N_CIPHER_LIST?N_CIPHER_CURRENT:H_LIST;
+            break;
         }
         http->payload=0;
     }
@@ -615,6 +638,8 @@ int cc_https_poll(unsigned now,int grant)
     case N_TERM:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPTERM=%d",http->native_id);break;
     case N_DELETE:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPDEL=%d",http->native_id);break;
     case N_ECHO:n=snprintf(http->command,sizeof(http->command),"ATE0");break;
+    case N_CIPHER_LIST:n=snprintf(http->command,sizeof(http->command),"AT+MSSLCIPHER=?");break;
+    case N_CIPHER_CURRENT:n=snprintf(http->command,sizeof(http->command),"AT+MSSLCFG=\"ciphersuite\",%u",(unsigned)TLS_CONTEXT);break;
     default:return 0;
     }
     if (n<=0 || (unsigned)n+1>=sizeof(http->command)) return poisoned("at_command_size");
