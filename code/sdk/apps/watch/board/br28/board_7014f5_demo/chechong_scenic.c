@@ -4,14 +4,25 @@
 
 #if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
 #include "chechong_ble_scan.h"
+#include "chechong_gps_uart.h"
 #include "cJSON.h"
 
 #define FIELD cJSON_GetObjectItemCaseSensitive
 #define SCENIC_MAX 16
-#define WAIT_BLE_MS 30000U
-static unsigned wait_started;
-static int wait_logged;
-static unsigned last_scan;
+#define SNAPSHOT_CHECK_MS 500U
+#define WAIT_LOG_MS 10000U
+static unsigned last_check, last_wait_log;
+static int checked, wait_reason;
+
+static int waiting_for(int reason, unsigned now)
+{
+    if (reason!=wait_reason || now-last_wait_log>=WAIT_LOG_MS) {
+        puts(reason==1 ? "[SCENIC] waiting: GPS not fixed/lost/stale; no position uploaded\n" :
+                        "[SCENIC] waiting: no fresh complete BLE names; no request sent\n");
+        wait_reason=reason;last_wait_log=now;
+    }
+    return 1;
+}
 
 /* JL printf does not reliably honour %.*s. Copy bounded, terminated chunks.
  * Keep UTF-8 characters together and remove log-injecting control bytes. */
@@ -157,12 +168,17 @@ end:
 }
 int cc_scenic_test_queue(unsigned now)
 {
-    if (wait_logged && now-wait_started>=WAIT_BLE_MS) {
-        puts("[SCENIC] test skipped: no fresh complete BLE names; no request sent\n");return -1;
+    if (checked && now-last_check<SNAPSHOT_CHECK_MS) return 1;
+    checked=1;last_check=now;
+    struct cc_gps_snapshot gps;
+    if (cc_gps_get_snapshot(&gps)!=1) return waiting_for(1,now);
+    /* Only fresh, valid RMC positions are returned by this API. HDOP is not
+     * an accuracy in metres, so unknown gps_acc is omitted from the request. */
+    if (gps.longitude_e7 < -1800000000 || gps.longitude_e7 > 1800000000 ||
+        gps.latitude_e7 < -900000000 || gps.latitude_e7 > 900000000) {
+        puts("[SCENIC] GPS coordinate out of range; no request sent\n");return -1;
     }
-    if (wait_logged && now-last_scan<500U) return 1;
-    last_scan=now;
-    /* Large snapshots/JSON live on heap, not the UART owner's small stack. */
+    /* Large BLE snapshots/JSON live on heap, not the UART owner's small stack. */
     struct cc_ble_snapshot *scan=malloc(sizeof(*scan));
     if (!scan) { puts("[SCENIC] allocation failed\n");return -1; }
     int n=cc_ble_get_snapshot(scan);unsigned valid=0;
@@ -170,15 +186,12 @@ int cc_scenic_test_queue(unsigned now)
         if (scan->devices[i].name_complete && scan->devices[i].name[0]) valid++;
     if (!valid) {
         free(scan);
-        if (!wait_logged) { wait_started=now;wait_logged=1;puts("[SCENIC] waiting up to 30s for actual complete BLE names; GPS=MOCK\n"); }
-        if (now-wait_started<WAIT_BLE_MS) return 1;
-        puts("[SCENIC] test skipped: no fresh complete BLE names; no request sent\n");return -1;
+        return waiting_for(2,now);
     }
     cJSON *root=cJSON_CreateObject(),*list=NULL;char *body=NULL;int rc=-1;unsigned selected=0;
     if (!root || !cJSON_AddStringToObject(root,"device_id",CC_SCENIC_TEST_DEVICE_ID) ||
-        !cJSON_AddNumberToObject(root,"lon",CC_SCENIC_TEST_LON_E7/10000000.0) ||
-        !cJSON_AddNumberToObject(root,"lat",CC_SCENIC_TEST_LAT_E7/10000000.0) ||
-        !cJSON_AddNumberToObject(root,"gps_acc",CC_SCENIC_TEST_ACC_MILLI/1000.0) ||
+        !cJSON_AddNumberToObject(root,"lon",gps.longitude_e7/10000000.0) ||
+        !cJSON_AddNumberToObject(root,"lat",gps.latitude_e7/10000000.0) ||
         !(list=cJSON_AddArrayToObject(root,"ble"))) goto done;
     for (unsigned i=0;i<scan->count;i++) {
         const struct cc_ble_device *d=&scan->devices[i];
@@ -196,9 +209,16 @@ int cc_scenic_test_queue(unsigned now)
     }
     body=malloc(CC_HTTPS_REQUEST_MAX+1);
     if (!body || !cJSON_PrintPreallocated(root,body,CC_HTTPS_REQUEST_MAX+1,0)) goto done;
-    printf("[SCENIC] TEST GPS=MOCK lon=119.250712 lat=25.714335 gps_acc=8.5; BLE=REAL count=%u\n",selected);
+    printf("[SCENIC] GPS=REAL age_ms=%u UTC=%s %s; BLE=REAL count=%u; gps_acc=unknown (omitted)\n",
+           (unsigned)gps.age_ms,gps.utc_date,gps.utc_time,selected);
     printf("[SCENIC] TEST sample device_id=%s; one request per boot\n",CC_SCENIC_TEST_DEVICE_ID);
     log_text("request",body);
+    /* JSON construction and serial logs take time. Recheck the live fix and
+     * the captured position's age immediately before copying it to the queue. */
+    struct cc_gps_snapshot latest;
+    if (cc_gps_get_snapshot(&latest)!=1 || (unsigned)(timer_get_ms()-gps.updated_ms)>CC_GPS_MAX_AGE_MS) {
+        rc=waiting_for(1,timer_get_ms());goto done;
+    }
     rc=cc_https_native_post_json(body,strlen(body));
     printf("[SCENIC] queued rc=%d\n",rc);
 done:

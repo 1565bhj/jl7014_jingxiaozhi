@@ -1267,7 +1267,7 @@ static const char *complete_command(void)
             https_service_ready = 1;
             step = SYNC;
 #if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
-            puts("[SCENIC] service ready; one TEST request with MOCK GPS/sample device ID and REAL BLE\n");
+            puts("[SCENIC] service ready; wait for REAL GPS and BLE; sample device ID; one request per boot\n");
 #else
             puts("[HTTPS] service ready; one empty JSON probe, no GPS/BLE/device data\n");
 #endif

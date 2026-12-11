@@ -1625,7 +1625,7 @@ DAC硬件上的连接方式,可选的配置：
 #ifndef CC_HTTPS_TEST_ENABLE
 #define CC_HTTPS_TEST_ENABLE                 4
 #endif
-// Stage 4: mock GPS + real BLE business request once; 0 restores empty probe.
+// Stage 4: wait for real GPS + fresh BLE, then request once; 0=empty probe.
 #ifndef CC_SCENIC_TEST_ENABLE
 #define CC_SCENIC_TEST_ENABLE                1
 #endif
