@@ -121,12 +121,18 @@ int cc_scenic_parse_result(const struct cc_https_result *result)
         puts("[SCENIC] business non-success/no-hit; backend details above (not a transport failure)\n");
         outcome=0;goto end;
     }
-    unsigned count;
+    unsigned declared;
     const cJSON *items=FIELD(root,"scenics"),*time=FIELD(root,"server_time");
-    if (!unsigned_value(FIELD(root,"count"),SCENIC_MAX,&count) || !cJSON_IsArray(items) ||
-        cJSON_GetArraySize(items)!=(int)count || !valid_string(time,64,0)) {
+    if (!unsigned_value(FIELD(root,"count"),2147483647U,&declared) || !cJSON_IsArray(items) ||
+        !valid_string(time,64,0)) {
         problem="count/scenics/server_time";goto end;
     }
+    unsigned count=cJSON_GetArraySize(items);
+    if (count>SCENIC_MAX) { problem="scenics array limit";goto end; }
+    /* The backend has returned count=2 with one item. Report the mismatch;
+     * only the actual, fully validated array determines which hits exist. */
+    if (declared!=count)
+        printf("[SCENIC] warning count mismatch: declared=%u actual=%u; using actual array\n",declared,count);
     /* Validate the entire list before claiming any hit. */
     for (const cJSON *item=items->child;item;item=item->next) {
         if (!unique_fields(item) || !valid_id(FIELD(item,"id")) ||
