@@ -194,17 +194,22 @@ int cc_https_post_json(const char *json, unsigned size)
     memcpy(http->request+n,json,size); http->request_size=n+size;
     http->state=H_LIST;http->started=timer_get_ms(); tombstone=1; return 0;
 }
-int cc_https_native_probe_start(void)
+int cc_https_native_post_json(const char *json, unsigned size)
 {
     if (!send_at || reset_required) return -2;
-    if (http) return -1;
+    if (http || !json || !size || size>CC_HTTPS_REQUEST_MAX || memchr(json,0,size)) return -1;
     http=zalloc(sizeof(*http));
     if (!http) return -1;
     http->native=1;http->native_id=-1;
+    memcpy(http->request,json,size);http->request_size=size;
     http->state=N_ECHO;http->started=timer_get_ms();
     /* No raw socket is opened. HTTP instance IDs are allocated by the modem. */
-    printf("[HTTPS-NATIVE] BEGIN origin=" NATIVE_ORIGIN " ssl=%u context=%u body_bytes=2\n",(unsigned)NATIVE_TLS,(unsigned)TLS_CONTEXT);
+    printf("[HTTPS-NATIVE] BEGIN origin=" NATIVE_ORIGIN " ssl=%u context=%u body_bytes=%u\n",(unsigned)NATIVE_TLS,(unsigned)TLS_CONTEXT,size);
     return 0;
+}
+int cc_https_native_probe_start(void)
+{
+    return cc_https_native_post_json("{}",2);
 }
 int cc_https_get_result(struct cc_https_result *out)
 {
@@ -513,8 +518,8 @@ int cc_https_poll(unsigned now,int grant)
             http->ca_sent=1;http->command_at=now;
         }
         if (http->native && http->state==N_CONTENT && http->prompt && !http->native_input_sent) {
-            /* Exact-length prompt mode, no quotes/CR/CTRL-Z in the data. */
-            int rc=send_at((const u8 *)"{}",2);
+            /* Exact-length raw JSON prompt mode; do not append CR or CTRL-Z. */
+            int rc=send_at((const u8 *)http->request,http->request_size);
             if (rc>0) return 1;
             if (rc<0) return poisoned("native_content_tx");
             http->native_input_sent=1;http->command_at=now;
@@ -648,7 +653,7 @@ int cc_https_poll(unsigned now,int grant)
     case N_TIMEOUT:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"timeout\",%d,60,30,10",http->native_id);break;
     case N_CID:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"cid\",%d,1",http->native_id);break;
     case N_NORMAL:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"chunked\",%d,0",http->native_id);break;
-    case N_CONTENT:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCONTENT=%d,0,2",http->native_id);http->prompt=0;break;
+    case N_CONTENT:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCONTENT=%d,0,%u",http->native_id,http->request_size);http->prompt=0;break;
     case N_REQUEST:
         n=snprintf(http->command,sizeof(http->command),"AT+MHTTPREQUEST=%d,2,0,\"" HTTP_PATH "\"",http->native_id);
         http->request_started=1;http->response_at=now;break;
