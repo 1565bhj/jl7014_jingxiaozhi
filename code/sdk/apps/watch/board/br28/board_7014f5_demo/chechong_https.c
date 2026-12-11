@@ -21,6 +21,13 @@
 #define CA_FILE "cc_certum_v1.cer"
 #include "chechong_https_ca.inc"
 #endif
+#if CC_HTTPS_TEST_ENABLE == 4
+#define NATIVE_ORIGIN "http://" HTTP_HOST ":8001"
+#define NATIVE_TLS 0
+#else
+#define NATIVE_ORIGIN "https://" HTTP_HOST ":443"
+#define NATIVE_TLS 1
+#endif
 #define HTTP_SOCKET 3
 #define TLS_CONTEXT 2
 #define SEND_BYTES 96U
@@ -196,7 +203,7 @@ int cc_https_native_probe_start(void)
     http->native=1;http->native_id=-1;
     http->state=N_ECHO;http->started=timer_get_ms();
     /* No raw socket is opened. HTTP instance IDs are allocated by the modem. */
-    printf("[HTTPS-NATIVE] BEGIN host=" HTTP_HOST " context=%u body_bytes=2\n",(unsigned)TLS_CONTEXT);
+    printf("[HTTPS-NATIVE] BEGIN origin=" NATIVE_ORIGIN " ssl=%u context=%u body_bytes=2\n",(unsigned)NATIVE_TLS,(unsigned)TLS_CONTEXT);
     return 0;
 }
 int cc_https_get_result(struct cc_https_result *out)
@@ -323,10 +330,18 @@ static int native_line(const char *line)
         const char *p=space(line+10);unsigned id,enabled,context;
         if (strncmp(p,"\"ssl\",",6)) { fail("native_ssl_readback");return 1; }
         p+=6;
-        if (!number(&p,3,&id) || *p++!=',' || !number(&p,1,&enabled) || *p++!=',' ||
-            !number(&p,5,&context) || *p || (int)id!=http->native_id || enabled!=1 || context!=TLS_CONTEXT)
-            fail("native_ssl_readback");
-        else http->payload=1;
+        if (!number(&p,3,&id) || *p++!=',' || !number(&p,1,&enabled) ||
+            (int)id!=http->native_id || enabled!=NATIVE_TLS) {
+            fail("native_ssl_readback");return 1;
+        }
+        /* Disabled SSL may omit the unused context ID on readback. */
+        if (*p==',') {
+            p++;
+            if (!number(&p,5,&context) || (NATIVE_TLS && context!=TLS_CONTEXT)) {
+                fail("native_ssl_readback");return 1;
+            }
+        } else if (NATIVE_TLS) { fail("native_ssl_readback");return 1; }
+        if (*p) fail("native_ssl_readback");else http->payload=1;
         return 1;
     }
     if (!strncmp(line,"+MHTTPURC:",10)) {
@@ -569,8 +584,14 @@ int cc_https_poll(unsigned now,int grant)
         case N_TERM:http->state=N_DELETE;break;
         case N_DELETE:http->native_owned=0;http->native_deleted=1;done();return 0;
         case N_ECHO:
-            puts("[HTTPS-DIAG] target TLS1.2 suite=0xC030 ECDHE-RSA-AES256-GCM-SHA384; queries only\n");
-            http->state=N_CIPHER_LIST;break;
+            if (!NATIVE_TLS) {
+                puts("[HTTPS-NATIVE] plain HTTP port=8001; skip CA/TLS/cipher preparation\n");
+                http->state=N_CREATE;
+            } else {
+                puts("[HTTPS-DIAG] target TLS1.2 suite=0xC030 ECDHE-RSA-AES256-GCM-SHA384; queries only\n");
+                http->state=N_CIPHER_LIST;
+            }
+            break;
         case N_CIPHER_LIST:case N_CIPHER_CURRENT:
             if (!http->payload) printf("[HTTPS-DIAG] no query data stage=%s; capability/configuration unknown\n",stage_name(http->state));
             http->state=http->state==N_CIPHER_LIST?N_CIPHER_CURRENT:H_LIST;
@@ -614,8 +635,11 @@ int cc_https_poll(unsigned now,int grant)
         http->command[n++]='\"';http->command[n]=0;http->request_started=1;break;
     }
     case H_CLOSE:n=snprintf(http->command,sizeof(http->command),"AT+MIPCLOSE=3");break;
-    case N_CREATE:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCREATE=\"https://" HTTP_HOST ":443\"");break;
-    case N_SSL:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"ssl\",%d,1,%u",http->native_id,(unsigned)TLS_CONTEXT);break;
+    case N_CREATE:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCREATE=\"" NATIVE_ORIGIN "\"");break;
+    case N_SSL:
+        if (NATIVE_TLS) n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"ssl\",%d,1,%u",http->native_id,(unsigned)TLS_CONTEXT);
+        else n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"ssl\",%d,0",http->native_id);
+        break;
     case N_SSL_VERIFY:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"ssl\",%d",http->native_id);break;
     case N_CACHE:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"cached\",%d,1,8192",http->native_id);break;
     case N_ENCODING:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"encoding\",%d,0,0",http->native_id);break;
