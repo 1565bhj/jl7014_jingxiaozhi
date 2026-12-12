@@ -2240,7 +2240,10 @@ static void modem_tick(void *priv)
             printf("[HTTPS] probe result status=%u bytes=%u transport=%s\n",
                    result.status, result.length, result.error ? result.error : "ok");
 #if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
-            cc_scenic_parse_result(&result);
+            if (cc_scenic_parse_result(&result) == 1) {
+                int tone_rc = tone_play_by_path(TONE_RES_ROOT_PATH"tone/succ_posiup.*", 1);
+                printf("[SCENIC] position upload success tone ret=%d\n", tone_rc);
+            }
 #else
             /* Only this opt-in empty request logs a response body. Future
              * business callers own results; normal requests never log JSON. */
