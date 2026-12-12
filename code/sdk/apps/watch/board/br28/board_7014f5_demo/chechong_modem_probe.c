@@ -7,9 +7,7 @@
 #include "chechong_joy_config.h"
 #if CC_JOY_MODEM_ENABLE
 #include "chechong_https.h"
-#if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
 #include "chechong_scenic.h"
-#endif
 #if CC_HTTPS_TEST_ENABLE
 #include "app_main.h"
 #include "chechong_joy_clock.h"
@@ -412,6 +410,46 @@ int cc_dialog_audio_busy(void)
 #endif
     return 0;
 }
+
+void cc_dialog_key_toggle(void)
+{
+#if CC_SCENIC_DIALOG_ACTIVE
+    if (app_var.goto_poweroff_flag) return;
+    if (wake_pending || buffered_wake || (ws_tx && ws_tx->mic_started) || cc_duplex_mic_active()) {
+        wake_pending = 0;
+        buffered_wake = 0;
+        cc_duplex_mic_stop();
+        cc_ws_duplex_pause();
+        cc_reply_interrupt();
+        if (ws_tx) ws_tx->mic_started = 0;
+        puts("[JD-DUPLEX] S4 stopped listening; keep WSS connected, GPS upload may run in standby\n");
+    } else {
+        cc_position_tone_yield();
+        chechong_dialog_wake();
+    }
+#endif
+}
+
+#if CC_SCENIC_DIALOG_ACTIVE
+static int scenic_dialog_idle(void)
+{
+    return dialog_state == DIALOG_NETWORK && step == HTTPS_HEAD && voice_phase &&
+           ws_tx && ws_tx->standby_ready && !ws_tx->mic_started && !wake_pending &&
+           !buffered_wake && !http_error && !http_peer_closed &&
+           !cc_dialog_audio_busy() && !chechong_opus_play_busy();
+}
+static void scenic_dialog_result(void)
+{
+    /* No long JSON/log handling on the live microphone/playback path. Also
+     * consume an aborted result in reconnect standby before binding again. */
+    if (cc_dialog_audio_busy() || chechong_opus_play_busy()) return;
+    struct cc_https_result result;
+    if (cc_https_get_result(&result) != 1) return;
+    if (cc_scenic_parse_result(&result) == 1)
+        cc_position_tone_request(CC_POSITION_TONE_UPLOAD);
+    cc_https_release();
+}
+#endif
 
 /* Use literal endpoint commands, which are also safe to put in logs. */
 static const char *step_command(unsigned index)
@@ -2011,6 +2049,9 @@ static const char *accept_line(void)
 
 static void modem_tick(void *priv)
 {
+#if CC_SCENIC_DIALOG_ACTIVE
+    scenic_dialog_result();
+#endif
 #if CC_JOY_LIVE_MIC
 #if CC_JOY_DUPLEX
     if (buffered_wake && (app_var.goto_poweroff_flag || cc_duplex_mic_pending() < 0)) {
@@ -2229,7 +2270,20 @@ static void modem_tick(void *priv)
 #endif
     }
 #endif
+#if CC_SCENIC_DIALOG_ACTIVE
+    /* Submit once per boot, only with a live standby WSS. GPS/BLE are read
+     * now, not captured while waiting for a user conversation to end. */
+    if (!https_test_sent && scenic_dialog_idle() && !tone_get_status() &&
+        !waiting && !attempts && !rtcp_active && !used && !ws_tx->queued &&
+        uart_is_send_complete(UART_NUM_1) == 1) {
+        int queued = cc_scenic_test_queue(now);
+        if (queued != 1) https_test_sent = 1;
+    }
+#endif
     int https_grant = https_service_ready;
+#if CC_SCENIC_DIALOG_ACTIVE
+    https_grant = scenic_dialog_idle() && !ws_tx->queued;
+#else
 #if CC_JOY_LIVE_MIC
     https_grant |= dialog_state != DIALOG_NETWORK;
 #endif
@@ -2238,6 +2292,7 @@ static void modem_tick(void *priv)
      * ACK still owns the UART, and incoming voice socket bytes keep flowing. */
     https_grant |= step == HTTPS_HEAD && voice_phase && ws_tx && ws_tx->standby_ready &&
                    !ws_tx->mic_started && !wake_pending && !ws_tx->queued;
+#endif
 #endif
     https_grant = https_grant && !waiting && !attempts && !rtcp_active && !used &&
                   uart_is_send_complete(UART_NUM_1) == 1;
@@ -2312,15 +2367,21 @@ static void modem_tick(void *priv)
             if (!ws_tx->standby_ready) {
                 ws_tx->standby_ready = 1;
                 if (!buffered_wake) {
+#if CC_SCENIC_DIALOG_ACTIVE
+                    puts("[JD-DUPLEX] STANDBY mic=off; short press S4 to start/stop listening\n");
+#else
                     puts("[JD-DUPLEX] STANDBY mic=off say wake word\n");
+#endif
                 }
                 if (!server_tone_done) {
                     server_tone_done = 1;
-                    int tone_rc = tone_play_by_path(TONE_RES_ROOT_PATH"tone/serve_conn.*", 1);
-                    printf("[TONE] tone/serve_conn rc=%d\n", tone_rc);
+                    if (!buffered_wake) {
+                        int tone_rc = tone_play_by_path(TONE_RES_ROOT_PATH"tone/serve_conn.*", 1);
+                        printf("[TONE] tone/serve_conn rc=%d\n", tone_rc);
+                    }
                 }
             }
-            if (wake_pending) {
+            if (wake_pending && !tone_get_status()) {
                 wake_pending = 0;
                 if (!buffered_wake && cc_duplex_mic_start() < 0) {
                     fail_http("duplex_mic_start");
@@ -2635,6 +2696,9 @@ static int modem_probe_init(void)
         return -1;
     }
     printf("[4G] BEGIN PC1=on UART1 TX=PB4 RX=PB5 %u 8N1\n", (unsigned)cfg.baud_rate);
+#if CC_SCENIC_DIALOG_ACTIVE
+    puts("[SCENIC] coexist mode: JD voice first, HTTP:8001 real GPS/BLE once in standby\n");
+#endif
 #if CC_JOY_DUPLEX
     begin_mic_network();
 #elif CC_JOY_LIVE_MIC
@@ -2646,5 +2710,6 @@ static int modem_probe_init(void)
 late_initcall(modem_probe_init);
 #else
 int cc_dialog_audio_busy(void) { return 0; }
+void cc_dialog_key_toggle(void) { }
 #endif /* CC_JOY_MODEM_ENABLE */
 #endif

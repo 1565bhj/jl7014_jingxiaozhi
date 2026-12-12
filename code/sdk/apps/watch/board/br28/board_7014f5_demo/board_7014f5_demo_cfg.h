@@ -1623,11 +1623,14 @@ DAC硬件上的连接方式,可选的配置：
 // 0=voice, 1=scenic HTTPS socket, 2=scenic HTTPS native, 3=httpbin HTTPS, 4=scenic HTTP:8001.
 // Requires CC_JOY_MODEM_ENABLE=1; test mode never turns modem power on itself.
 #ifndef CC_HTTPS_TEST_ENABLE
-#define CC_HTTPS_TEST_ENABLE                 4
+#define CC_HTTPS_TEST_ENABLE                 0
 #endif
-// Stage 4: wait for real GPS + fresh BLE, then request once; 0=empty probe.
+// Scenic request: real GPS/BLE once, in test mode 4 or dialogue standby.
 #ifndef CC_SCENIC_TEST_ENABLE
 #define CC_SCENIC_TEST_ENABLE                1
+#endif
+#ifndef CC_SCENIC_DIALOG_ENABLE
+#define CC_SCENIC_DIALOG_ENABLE              1 // JD duplex + scenic HTTP:8001
 #endif
 
 // Scenic stage 2: BLE observer only; no GATT connections or UART usage.

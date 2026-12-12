@@ -16,6 +16,8 @@ int cc_ws_start_mic(const char *bot_id, const char *token,
 int cc_ws_start_duplex(const char *bot_id, const char *token,
                        int (*queue_tx)(const unsigned char *, unsigned));
 int cc_ws_duplex_ready(void);
+/* Close the audio gate until a new input round; retain framing/heartbeat. */
+void cc_ws_duplex_pause(void);
 int cc_ws_poll(unsigned now_ms); /* -1 error, 0 waiting or one frame queued */
 int cc_ws_question_finished(void); /* CLIENT_AUDIO_FINISH successfully queued */
 int cc_ws_feed(const unsigned char *data, unsigned len); /* -1 error, 0 waiting, 1 complete */

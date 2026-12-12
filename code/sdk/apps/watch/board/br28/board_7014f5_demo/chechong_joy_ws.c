@@ -61,6 +61,18 @@ int cc_ws_duplex_ready(void)
     return ws && !failure && ws->source == DUPLEX_MIC && ws->stage == UPLOAD;
 }
 
+void cc_ws_duplex_pause(void)
+{
+#if CC_JOY_DUPLEX
+    if (ws && ws->source == DUPLEX_MIC) {
+        /* Never reset frame offsets while a downlink message may be partial. */
+        ws->accept_audio = ws->has_playback = 0;
+        ws->interrupted = ws->tts_done = ws->round_done = 1;
+        ws->uploaded = ws->uploaded_bytes = 0;
+    }
+#endif
+}
+
 void cc_ws_free(void)
 {
     if (ws) {

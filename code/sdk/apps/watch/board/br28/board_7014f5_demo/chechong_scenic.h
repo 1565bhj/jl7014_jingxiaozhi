@@ -1,6 +1,9 @@
 #ifndef CHECHONG_SCENIC_H
 #define CHECHONG_SCENIC_H
 #include "chechong_https.h"
+#include "chechong_joy_config.h"
+
+#define CC_SCENIC_BUSINESS_ACTIVE ((CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4) || CC_SCENIC_DIALOG_ACTIVE)
 
 /* Stage 4 only: fresh real GPS and BLE, one request per boot.
  * Explicit sample test ID, never derived from cloud credentials or real GPS. */

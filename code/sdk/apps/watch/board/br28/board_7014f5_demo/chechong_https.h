@@ -21,6 +21,9 @@ int cc_https_post_json(const char *json, unsigned length); /* 0 queued, -1 busy/
 int cc_https_native_probe_start(void);
 /* Copies up to CC_HTTPS_REQUEST_MAX JSON bytes; caller may free after return. */
 int cc_https_native_post_json(const char *json, unsigned length);
+/* Native JSON with source timestamp; refuse POST if data ages while queued. */
+int cc_https_native_post_json_fresh(const char *json, unsigned length,
+                                   unsigned captured_ms, unsigned max_age_ms);
 int cc_https_get_result(struct cc_https_result *out); /* 1 ready, 0 pending/idle, -1 NULL */
 void cc_https_release(void); /* Completed requests only. */
 

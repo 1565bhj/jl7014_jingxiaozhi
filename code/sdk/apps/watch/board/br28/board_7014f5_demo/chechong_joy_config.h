@@ -55,6 +55,13 @@ typedef char cc_joy_require_credentials[
 #define CC_JOY_DUPLEX 0
 #endif
 
+/* Isolated test modes keep voice off; normal scenic mode uses its owner. */
+#if defined(CC_SCENIC_DIALOG_ENABLE) && CC_SCENIC_DIALOG_ENABLE && !CC_HTTPS_TEST_ENABLE && CC_JOY_MODEM_ENABLE
+#define CC_SCENIC_DIALOG_ACTIVE 1
+#else
+#define CC_SCENIC_DIALOG_ACTIVE 0
+#endif
+
 /* Set to 0 to replay the fixed-question integration test on a configured board. */
 #ifndef CC_JOY_LIVE_MIC
 #define CC_JOY_LIVE_MIC CC_JOY_DEVICE_AUTH
@@ -69,6 +76,10 @@ typedef char cc_joy_require_credentials[
 #endif
 #if CC_JOY_DUPLEX && !CC_JOY_LIVE_MIC
 #error "Duplex dialogue requires a live microphone"
+#endif
+
+#if CC_SCENIC_DIALOG_ACTIVE && (!CC_JOY_DEVICE_AUTH || !CC_JOY_LIVE_MIC || !CC_JOY_DUPLEX)
+#error "Scenic dialogue mode requires configured credentials and duplex voice"
 #endif
 
 #endif

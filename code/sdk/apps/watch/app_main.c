@@ -126,6 +126,8 @@ extern void user_file_flash_file_download_init(void);
 #ifdef CONFIG_BOARD_CHECHONG
 #include "board/br28/board_7014f5_demo/chechong_lcd.h"
 #include "board/br28/board_7014f5_demo/chechong_mic_capture.h"
+#include "board/br28/board_7014f5_demo/chechong_joy_config.h"
+#include "board/br28/board_7014f5_demo/chechong_dialog.h"
 /* The press which powered the board must be released before S4 can shut it down. */
 static void chechong_power_key_scan(void *priv)
 {
@@ -161,6 +163,9 @@ static void chechong_power_key_scan(void *priv)
         break;
     case MEASURE_PRESS:
         if (!pressed) {
+#if CC_SCENIC_DIALOG_ACTIVE
+            if (changed_at - pressed_at < TCFG_POWER_KEY_HOLD_MS) cc_dialog_key_toggle();
+#endif
             state = WAIT_PRESS;
         } else if (now - pressed_at >= TCFG_POWER_KEY_HOLD_MS) {
             puts("[CC] S4 held; release to power off\n");

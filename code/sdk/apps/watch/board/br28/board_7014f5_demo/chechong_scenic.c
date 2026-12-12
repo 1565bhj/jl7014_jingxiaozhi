@@ -2,7 +2,7 @@
 #include "system/includes.h"
 #include "chechong_scenic.h"
 
-#if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
+#if CC_SCENIC_BUSINESS_ACTIVE
 #include "chechong_ble_scan.h"
 #include "chechong_gps_uart.h"
 #include "cJSON.h"
@@ -219,7 +219,7 @@ int cc_scenic_test_queue(unsigned now)
     if (cc_gps_get_snapshot(&latest)!=1 || (unsigned)(timer_get_ms()-gps.updated_ms)>CC_GPS_MAX_AGE_MS) {
         rc=waiting_for(1,timer_get_ms());goto done;
     }
-    rc=cc_https_native_post_json(body,strlen(body));
+    rc=cc_https_native_post_json_fresh(body,strlen(body),gps.updated_ms,CC_GPS_MAX_AGE_MS);
     printf("[SCENIC] queued rc=%d\n",rc);
 done:
     if (rc<0) puts("[SCENIC] request not queued: allocation/length/transport unavailable\n");

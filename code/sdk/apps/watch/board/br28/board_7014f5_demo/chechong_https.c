@@ -1,6 +1,7 @@
 #include "app_config.h"
 #include "system/includes.h"
 #include "chechong_https.h"
+#include "chechong_joy_config.h"
 
 /* Fixed endpoint: JSON cannot change Host, inject headers or AT commands.
  * JoyInside uses sockets 1/2, TLS context 1. This client uses socket 3/TLS 2.
@@ -21,7 +22,7 @@
 #define CA_FILE "cc_certum_v1.cer"
 #include "chechong_https_ca.inc"
 #endif
-#if CC_HTTPS_TEST_ENABLE == 4
+#if CC_HTTPS_TEST_ENABLE == 4 || CC_SCENIC_DIALOG_ACTIVE
 #define NATIVE_ORIGIN "http://" HTTP_HOST ":8001"
 #define NATIVE_TLS 0
 #else
@@ -55,6 +56,7 @@ struct exchange {
     int native_id;
     unsigned native_error, native_header_size, native_body_size;
     unsigned native_header_read, native_raw_left, native_read_requested, native_raw_count;
+    unsigned data_ms, data_max_age;
     char command[256];
     char request[CC_HTTPS_REQUEST_MAX + 384];
     char line[1025];
@@ -210,6 +212,14 @@ int cc_https_native_post_json(const char *json, unsigned size)
 int cc_https_native_probe_start(void)
 {
     return cc_https_native_post_json("{}",2);
+}
+int cc_https_native_post_json_fresh(const char *json, unsigned size,
+                                   unsigned captured_ms, unsigned max_age_ms)
+{
+    if (!max_age_ms) return -1;
+    int rc=cc_https_native_post_json(json,size);
+    if (!rc) { http->data_ms=captured_ms;http->data_max_age=max_age_ms; }
+    return rc;
 }
 int cc_https_get_result(struct cc_https_result *out)
 {
@@ -527,6 +537,10 @@ int cc_https_poll(unsigned now,int grant)
         return 1;
     }
     if (now-http->started>TOTAL_MS) fail("transaction_timeout");
+    /* A user conversation can defer our next command. Never send an old
+     * captured position afterwards; finish any raw/ACK lease before cleanup. */
+    if (http->native && !http->request_started && http->data_max_age &&
+        now-http->data_ms>http->data_max_age) fail("position_expired_before_post");
     if (http->native && http->error && http->state!=N_TERM && http->state!=N_DELETE) {
         if (http->ca_left || http->native_raw_left) return poisoned("native_raw_incomplete");
         if (!http->native_owned) {
