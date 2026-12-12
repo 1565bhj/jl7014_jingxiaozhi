@@ -242,6 +242,31 @@ static struct ws_transport *ws_tx;
 #endif
 static u8 rtcp_active, rtcp_ours, rtcp_https;
 static u8 https_service_ready, https_test_sent;
+#if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
+static u8 scenic_resync, scenic_drain;
+static u32 scenic_resync_at, scenic_rx_at;
+/* Recover only before submission. A POST may already have taken effect once
+ * queued, so never clear https_test_sent or automatically replay it. */
+static int scenic_modem_ready(const char *reply)
+{
+    if (strcmp(reply,"+MATREADY") || (!https_service_ready && !scenic_resync) ||
+        https_test_sent || cc_https_busy()) return 0;
+    cc_https_unbind("modem_restarted_before_submit");
+    https_service_ready=0;
+    scenic_resync=scenic_drain=1;
+    scenic_resync_at=scenic_rx_at=timer_get_ms();
+    step=SYNC;waiting=attempts=got_payload=0;
+    sim_state=reg_status=0;attach_state=0xff;
+    memset(active_contexts,0,sizeof(active_contexts));
+    active_lines=active_context_count=address_lines=config_lines=0;
+    active_context_has_address=cid1_has_address=0;
+    async_command_ok=async_result=tcp_disconnected=0;
+    modem_clock_line[0]=0;modem_clock_tick=0;modem_utc_ms=0;
+    registration_started=last_send=0;
+    puts("[SCENIC] modem ready before position submission; retain UART1, drain then recheck SIM/PDP/time\n");
+    return 1;
+}
+#endif
 /* The shared owner copies even CA data into a stable aligned DMA buffer. */
 static u8 https_dma[2048] __attribute__((aligned(4)));
 static int https_owner_send(const unsigned char *data, unsigned size)
@@ -1265,6 +1290,10 @@ static const char *complete_command(void)
 #if CC_HTTPS_TEST_ENABLE
         if (step == TIMEZONE_QUERY) {
             https_service_ready = 1;
+#if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
+            if (scenic_resync) puts("[SCENIC] modem recovery complete; resume waiting for real GPS/BLE\n");
+            scenic_resync=scenic_drain=0;
+#endif
             step = SYNC;
 #if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
             puts("[SCENIC] service ready; wait for REAL GPS and BLE; sample device ID; one request per boot\n");
@@ -1695,6 +1724,10 @@ static const char *accept_native_line(void)
 
 static const char *accept_line(void)
 {
+#if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
+    if (scenic_modem_ready(line)) return NULL;
+    if (scenic_drain) return NULL; /* Discard old boot/AT replies before resync. */
+#endif
     if (!strcmp(line, "+MATREADY") && cc_https_busy()) cc_https_unbind("modem_restarted");
     if (cc_https_line(line)) return NULL;
     if (https_service_ready) {
@@ -2143,6 +2176,18 @@ static void modem_tick(void *priv)
     /* A TLS open result in this batch can start an exchange. Sample after RX
      * so unsigned elapsed time stays valid even when the tick rolls over. */
     u32 now = timer_get_ms();
+#if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
+    if (scenic_drain) {
+        if (n>0) scenic_rx_at=now;
+        if (now-scenic_resync_at>=15000U) {
+            finish_probe("scenic_resync_rx_not_quiet");return;
+        }
+        if (now-scenic_rx_at<1000U || uart_is_send_complete(UART_NUM_1)!=1) return;
+        used=drop_line=0;scenic_drain=0;
+        puts("[SCENIC] UART1 quiet; restarting AT/SIM/registration/PDP/time checks\n");
+        return; /* First new AT is sent in a later tick, after the RX batch. */
+    }
+#endif
 #if CC_HTTPS_TEST_ENABLE
     if (https_service_ready && !https_test_sent) {
 #if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
