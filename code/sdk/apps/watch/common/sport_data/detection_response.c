@@ -101,7 +101,7 @@ void fall_detection_response(void)
     if (fall_detection.response_mode == (SCREEN_LIGHT)) {
 #if (CONFIG_UI_STYLE == STYLE_JL_WTACH_NEW)
         u16 light_time[4] = {5 * 60, 10 * 60, 15 * 60, 20 * 60};
-        u8 light_time_sel = get_ui_sys_param(LightTime);
+        u8 light_time_sel = get_ui_sys_param(light_time);
         screen_light_alway_switch(1);
         ui_screen_recover(1);
         sys_timeout_add(NULL, timer_fall_stop, 1000 * light_time[light_time_sel]);

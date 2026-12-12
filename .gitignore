@@ -37,3 +37,6 @@
 
 # 提示音 wtg 由 tone_file/*.wav 转换生成，只提交 wav 源文件
 /code/sdk/cpu/br28/tools/AC701N_config_tool/conf/source/tone_file/*.wtg
+
+# Local assistant session notes
+/.workbuddy/

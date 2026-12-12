@@ -2653,7 +2653,9 @@ static void modem_tick(void *priv)
 static int modem_probe_init(void)
 {
     const struct uart_config cfg = {
-        .baud_rate = CC_JOY_DUPLEX ? 230400 : 115200, .tx_pin = IO_PORTB_04, .rx_pin = IO_PORTB_05,
+        .baud_rate = 230400,
+        .tx_pin = IO_PORTB_04,
+        .rx_pin = IO_PORTB_05,
         .parity = UART_PARITY_DISABLE,
     };
     const struct uart_dma_config dma = {

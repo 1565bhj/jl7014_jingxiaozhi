@@ -1,0 +1,15 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "C/C++ Runner: Debug Session",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "args": [],
+      "stopAtEntry": false,
+      "console": "externalTerminal",
+      "cwd": "e:/Levi/jieli-chatbot/7014/cc_jl7014/code/sdk/apps/watch/board/br28/board_7014f5_demo",
+      "program": "e:/Levi/jieli-chatbot/7014/cc_jl7014/code/sdk/apps/watch/board/br28/board_7014f5_demo/build/Debug/outDebug"
+    }
+  ]
+}

@@ -5,12 +5,7 @@
 
 #ifdef CONFIG_BOARD_7014F5_DEMO
 
-#ifdef CONFIG_BOARD_CHECHONG
-#define TCFG_FUNC_TINY_ENABLE                1
-#else
 #define TCFG_FUNC_TINY_ENABLE				0 // 功能精简。关闭UI、本地播放、蓝牙发射、宜动健康APP等相关功能
-
-#endif
 
 #define CONFIG_SDFILE_ENABLE
 
@@ -29,7 +24,7 @@
 //                                  app 配置                                       //
 //*********************************************************************************//
 #define TCFG_APP_BT_EN			            1
-#define TCFG_APP_MUSIC_EN			        (!TCFG_FUNC_TINY_ENABLE)
+#define TCFG_APP_MUSIC_EN			        0
 #define TCFG_APP_LINEIN_EN					0
 #define TCFG_APP_FM_EN					    0
 #define TCFG_APP_PC_EN					    0
@@ -70,7 +65,7 @@
 //*********************************************************************************//
 //                                 硬件SPI 配置                                        //
 //*********************************************************************************//
-#define	TCFG_HW_SPI1_ENABLE		ENABLE_THIS_MOUDLE
+#define	TCFG_HW_SPI1_ENABLE		DISABLE_THIS_MOUDLE
 #define TCFG_HW_SPI1_PORT_CLK   IO_PORTA_07
 #define TCFG_HW_SPI1_PORT_DO    IO_PORTA_08
 #define TCFG_HW_SPI1_PORT_DI    NO_CONFIG_PORT
@@ -131,7 +126,7 @@
 #define TCFG_FLASH_DEV_SPI_HW_NUM			2// 1: SPI1    2: SPI2
 #define TCFG_FLASH_DEV_SPI_CS_PORT	    	IO_PORTB_07
 
-#define TCFG_VIRFAT_FLASH_ENABLE  			(!TCFG_FUNC_TINY_ENABLE) // FLASH虚拟文件系统
+#define TCFG_VIRFAT_FLASH_ENABLE  			0 // FLASH虚拟文件系统
 #define TCFG_VIRFAT_INSERT_FLASH_ENABLE  	DISABLE	// 内置FLASH虚拟文件系统
 
 #define TCFG_SFC_VM                         ENABLE	// 内置FLASH自定义存储管理
@@ -202,7 +197,7 @@
 #define TCFG_NORFLASH_SFC_DEV_ENABLE     	DISABLE
 
 #undef  TCFG_VIRFAT_INSERT_FLASH_ENABLE
-#define TCFG_VIRFAT_INSERT_FLASH_ENABLE 	(!TCFG_FUNC_TINY_ENABLE)// 内置FLASH虚拟文件系统
+#define TCFG_VIRFAT_INSERT_FLASH_ENABLE 	0// 内置FLASH虚拟文件系统
 
 #undef  CONFIG_EXTERN_FLASH_SIZE
 #define CONFIG_EXTERN_FLASH_SIZE            0 //配置外挂FLASH大小
@@ -236,7 +231,7 @@
 //*********************************************************************************//
 //                                  SD 配置                                        //
 //*********************************************************************************//
-#define TCFG_SD0_ENABLE						(!TCFG_FUNC_TINY_ENABLE)//SD0模块使能
+#define TCFG_SD0_ENABLE						0//SD0模块使能
 #define TCFG_SD0_DAT_MODE					1               //线数设置，1：一线模式  4：四线模式
 #define TCFG_SD0_DET_MODE					SD_IO_DECT//SD_CLK_DECT		//SD卡检测方式
 #define TCFG_SD0_DET_IO                     IO_PORTB_03      //当检测方式为IO检测可用
@@ -511,11 +506,11 @@ DAC硬件上的连接方式,可选的配置：
 /*通话降噪模式配置*/
 #define CVP_ANS_MODE	0	/*传统降噪*/
 #define CVP_DNS_MODE	1	/*神经网络降噪*/
-#if TCFG_FUNC_TINY_ENABLE
+// #if TCFG_FUNC_TINY_ENABLE
 #define TCFG_AUDIO_CVP_NS_MODE				CVP_ANS_MODE
-#else
-#define TCFG_AUDIO_CVP_NS_MODE				CVP_DNS_MODE
-#endif
+// #else
+// #define TCFG_AUDIO_CVP_NS_MODE				CVP_DNS_MODE
+// #endif
 
 /*ENC(3 mic降噪)使能*/
 #define TCFG_AUDIO_TRIPLE_MIC_ENABLE		DISABLE_THIS_MOUDLE
@@ -602,11 +597,11 @@ DAC硬件上的连接方式,可选的配置：
 #define AUDIO_OUTPUT_AUTOMUTE   			DISABLE_THIS_MOUDLE
 
 // OUTPUT WAY
-#if TCFG_FUNC_TINY_ENABLE
+// #if TCFG_FUNC_TINY_ENABLE
 #define AUDIO_OUT_WAY_TYPE 					(AUDIO_WAY_TYPE_DAC)
-#else
-#define AUDIO_OUT_WAY_TYPE 					(AUDIO_WAY_TYPE_DAC | AUDIO_WAY_TYPE_BT)
-#endif
+// #else
+// #define AUDIO_OUT_WAY_TYPE 					(AUDIO_WAY_TYPE_DAC | AUDIO_WAY_TYPE_BT)
+// #endif
 
 //*********************************************************************************//
 //                                 Audio Smart Voice                               //
@@ -725,13 +720,9 @@ DAC硬件上的连接方式,可选的配置：
 //*********************************************************************************//
 //                                  UI 配置                                        //
 //*********************************************************************************//
-#if TCFG_FUNC_TINY_ENABLE
-#define TCFG_UI_ENABLE 						DISABLE_THIS_MOUDLE //UI总开关
-#define CONFIG_UI_STYLE                     STYLE_JL_NULL
-#else
-#define TCFG_UI_ENABLE 						ENABLE_THIS_MOUDLE 	//UI总开关
+#define TCFG_UI_ENABLE 						DISABLE_THIS_MOUDLE 	//UI总开关
 #define CONFIG_UI_STYLE                     STYLE_JL_WTACH_NEW
-#endif
+
 // #define TCFG_UI_LED7_ENABLE 			 	DISABLE_THIS_MOUDLE//UI使用LED7显示
 // #define TCFG_UI_LCD_SEG3X9_ENABLE 		DISABLE_THIS_MOUDLE//UI使用LCD段码屏显示
 #define TCFG_LCD_ST7735S_ENABLE	        	DISABLE_THIS_MOUDLE
@@ -739,7 +730,7 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_LCD_SPI_ST7789V_ENABLE         DISABLE_THIS_MOUDLE
 #define TCFG_LCD_SPI_ST7789_BOE1_54_ENABLE  DISABLE_THIS_MOUDLE
 #define TCFG_LCD_SPI_RM69330_ENABLE         DISABLE_THIS_MOUDLE
-#define TCFG_LCD_SPI_SH8601A_ENABLE         (!TCFG_FUNC_TINY_ENABLE)
+#define TCFG_LCD_SPI_SH8601A_ENABLE         DISABLE_THIS_MOUDLE
 #define TCFG_LCD_RGB_ILI6485_ENABLE         DISABLE_THIS_MOUDLE
 #define TCFG_LCD_SPI_ICNA3310B_ENABLE       DISABLE_THIS_MOUDLE
 #define TCFG_LCD_GC9307_240X283             DISABLE_THIS_MOUDLE
@@ -763,16 +754,17 @@ DAC硬件上的连接方式,可选的配置：
 #define LCD_MATCH_BY_ID                     1 //通过屏幕id来匹配
 #define TCFG_LCD_MATCH_MODE                 LCD_MATCH_BY_LOGO
 #if (TCFG_LCD_MATCH_MODE == LCD_MATCH_BY_LOGO)
-#define LCD_LOGO                            "sh8601"
+// #define LCD_LOGO                            "sh8601"
+#define LCD_LOGO                            "gc9b72"
 #else
 #define LCD_LOGO                            "null"//通过id匹配, 忽略logo参数
 #endif
 
-#define TCFG_SPI_LCD_ENABLE                 (!TCFG_FUNC_TINY_ENABLE)//spi lcd开关
+#define TCFG_SPI_LCD_ENABLE                 DISABLE_THIS_MOUDLE//spi lcd开关
 #define TCFG_TFT_LCD_DEV_SPI_HW_NUM			1// 0: SPI0    1: SPI1    2: SPI2 配置lcd选择的spi口
-#define TCFG_TOUCH_PANEL_ENABLE             (!TCFG_FUNC_TINY_ENABLE)//DISABLE
+#define TCFG_TOUCH_PANEL_ENABLE             DISABLE_THIS_MOUDLE//DISABLE
 #define TCFG_TOUCH_USER_IIC_TYPE            0  //0:软件IIC  1:硬件IIC
-#define TCFG_TP_BL6133_ENABLE               (!TCFG_FUNC_TINY_ENABLE)//注意: iic 时钟需小于200k。软件IIC，系统192Mhz，TCFG_SW_I2C0_DELAY_CNT需要大于70
+#define TCFG_TP_BL6133_ENABLE               DISABLE_THIS_MOUDLE//注意: iic 时钟需小于200k。软件IIC，系统192Mhz，TCFG_SW_I2C0_DELAY_CNT需要大于70
 #define TCFG_TP_IT7259E_ENABLE              DISABLE_THIS_MOUDLE
 #define TCFG_TP_FT6336G_ENABLE				DISABLE_THIS_MOUDLE
 #define TCFG_TP_CST816S_ENABLE              DISABLE_THIS_MOUDLE
@@ -782,9 +774,9 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_TP_RESET_IO                    IO_PORTC_03 //TP复位脚
 #define TCFG_TP_POWER_IO                    NO_CONFIG_PORT //TP电源脚
 
-#define TCFG_TP_SLEEP_EN					(!TCFG_FUNC_TINY_ENABLE)// 触摸屏sleep使能
+#define TCFG_TP_SLEEP_EN					DISABLE_THIS_MOUDLE// 触摸屏sleep使能
 #define TP_POWER_DOWN_EN                    DISABLE  //tp掉电使能
-#define LCD_POWER_DOWN_EN                   (!TCFG_FUNC_TINY_ENABLE)//lcd屏掉电使能
+#define LCD_POWER_DOWN_EN                   DISABLE_THIS_MOUDLE//lcd屏掉电使能
 #if TCFG_TP_SLEEP_EN && TP_POWER_DOWN_EN
 #error "Please choose one of the two ways!!!" //请根据实际电路选择其中的一种方式
 #endif
@@ -800,12 +792,12 @@ DAC硬件上的连接方式,可选的配置：
 
 #define TCFG_LUA_ENABLE						DISABLE_THIS_MOUDLE	// 使用lua脚本显示
 
-#define TCFG_UI_SHUT_DOWN_TIME              (!TCFG_FUNC_TINY_ENABLE)
+#define TCFG_UI_SHUT_DOWN_TIME              DISABLE_THIS_MOUDLE
 //0:不使用PWM控制背光
 //1:使用PWM_LED模块控制背光(低功耗可正常输出，但不准且pwm脚需要加外部下拉，需要用示波器实际调试),使用该模块控制后不能再用该模块推灯
 //2:使用MCPWM模块控制背光(低功耗不能输出)
 #define TCFG_BACKLIGHT_PWM_MODE             0
-#define TCFG_BACKLIGHT_PWM_IO               IO_PORTC_01
+#define TCFG_BACKLIGHT_PWM_IO               IO_PORTA_06
 #if (TCFG_BACKLIGHT_PWM_MODE == 1)
 #undef  TCFG_PWMLED_ENABLE
 #define TCFG_PWMLED_ENABLE					DISABLE_THIS_MOUDLE			//是否支持PMW LED推灯模块
@@ -813,7 +805,7 @@ DAC硬件上的连接方式,可选的配置：
 
 #define LVGL_TEST_ENABLE					0
 
-#define TCFG_UI_ENABLE_MOTO                 (!TCFG_FUNC_TINY_ENABLE)
+#define TCFG_UI_ENABLE_MOTO                 DISABLE_THIS_MOUDLE
 #define TCFG_MOTO_PWM_H                     80
 #define TCFG_MOTO_PWM_L                     30
 #define TCFG_MOTO_PWM_NULL                  0
@@ -1088,7 +1080,7 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_USER_BLE_ENABLE                0   //BLE功能使能
 #define TCFG_USER_BT_CLASSIC_ENABLE         1   //经典蓝牙功能使能
 #define TCFG_BT_SUPPORT_AAC                 0   //AAC格式支持
-#define TCFG_USER_EMITTER_ENABLE            (!TCFG_FUNC_TINY_ENABLE)   //emitter功能使能
+#define TCFG_USER_EMITTER_ENABLE            0   //emitter功能使能
 #define TCFG_BT_SNIFF_ENABLE                1   //bt sniff 功能使能
 #define TCFG_USER_BLE_CTRL_BREDR_EN			0	//BLE控制经典蓝牙开关使能
 
@@ -1195,9 +1187,10 @@ DAC硬件上的连接方式,可选的配置：
 //*********************************************************************************//
 #define CONFIG_APP_BT_ENABLE // AI功能、流程总开关
 
-#if TCFG_FUNC_TINY_ENABLE
+// #if TCFG_FUNC_TINY_ENABLE
 #undef CONFIG_APP_BT_ENABLE
-#endif
+// #endif
+
 
 #ifdef CONFIG_APP_BT_ENABLE
 #define    TRANS_DATA_EN             0
@@ -1335,7 +1328,7 @@ DAC硬件上的连接方式,可选的配置：
 //*********************************************************************************//
 //                           编解码格式配置(CodecFormat)                           //
 //*********************************************************************************//
-#define TCFG_DEC_MP3_ENABLE                 (!TCFG_FUNC_TINY_ENABLE)
+#define TCFG_DEC_MP3_ENABLE                 DISABLE
 #define TCFG_DEC_WTGV2_ENABLE				DISABLE
 #define TCFG_DEC_G729_ENABLE                ENABLE
 #define TCFG_DEC_WMA_ENABLE					DISABLE
@@ -1455,8 +1448,8 @@ DAC硬件上的连接方式,可选的配置：
 //*********************************************************************************//
 //                                  fat 文件系统配置                                       //
 //*********************************************************************************//
-#define CONFIG_FATFS_ENABLE					(!TCFG_FUNC_TINY_ENABLE)
-#define TCFG_LFN_EN                         (!TCFG_FUNC_TINY_ENABLE)
+#define CONFIG_FATFS_ENABLE					DISABLE_THIS_MOUDLE
+#define TCFG_LFN_EN                         DISABLE_THIS_MOUDLE
 
 #define TCFG_FS_RAM_CODE_ENABLE				DISABLE // 部分fs代码放在RAM中
 
@@ -1597,13 +1590,13 @@ DAC硬件上的连接方式,可选的配置：
 //*********************************************************************************//
 //                                  优化                                           //
 //*********************************************************************************//
-#if TCFG_FUNC_TINY_ENABLE
+// #if TCFG_FUNC_TINY_ENABLE
 #define TCFG_SDFILE_VFS_REDUCE_ENABLE			1 //SDFILE精简。1-删除fscan/file接口，fopen等不受影响
 #define TCFG_AUDIO_STREAM_FRAME_COPY_ENABLE		0 //数据流分流。0-关闭分流。1-打开分流，列如输出到dac和蓝牙发射
-#else
-#define TCFG_SDFILE_VFS_REDUCE_ENABLE			0 //SDFILE精简。1-删除fscan/file接口，fopen等不受影响
-#define TCFG_AUDIO_STREAM_FRAME_COPY_ENABLE		1 //数据流分流。0-关闭分流。1-打开分流，列如输出到dac和蓝牙发射
-#endif
+// #else
+// #define TCFG_SDFILE_VFS_REDUCE_ENABLE			0 //SDFILE精简。1-删除fscan/file接口，fopen等不受影响
+// #define TCFG_AUDIO_STREAM_FRAME_COPY_ENABLE		1 //数据流分流。0-关闭分流。1-打开分流，列如输出到dac和蓝牙发射
+// #endif
 
 
 //*********************************************************************************//
@@ -1645,6 +1638,8 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_POWER_KEY_DEBOUNCE_MS          40
 #define TCFG_POWER_KEY_HOLD_MS              2000
 
+// 4G模块对接平台开关
+#define CC_JOY_MODEM_ENABLE                 1
 /*
  * 开关机方式一键选择：只改下面这一个宏
  *   1 = 按键开关机（默认，已实板验收）
@@ -1656,26 +1651,34 @@ DAC硬件上的连接方式,可选的配置：
  * 两种方式下关机都会在 board_set_soft_poweroff() 中释放 TCFG_POWER_HOLD_PORT，
  * 由 R6 下拉 Q3 基极、R10 拉回 Q4 栅极，最终断开 VBAT。
  */
-#define TCFG_POWER_KEY_ONOFF_ENABLE         0
+#define TCFG_POWER_KEY_ONOFF_ENABLE         1
 // GPS test owns UART2 / PG3 (the LCD reset pin). Set to 0 to restore ASR/LCD.
 // Disconnect WTK6900P TX before wiring GPS TXD0; do not join two TX outputs.
 // The GPS module must be powered/enabled externally; no GPS EN GPIO is driven.
-#define TCFG_GPS_ENABLE                     0
+#define TCFG_GPS_ENABLE                     1
 #define TCFG_GPS_UART_RX_PORT               IO_PORTG_03
-#define TCFG_ASR_UART_ENABLE                (!TCFG_GPS_ENABLE)
-#define TCFG_CC_LCD_ENABLE                  (!TCFG_GPS_ENABLE)
-#define TCFG_ASR_UART_RX_PORT               IO_PORTA_06
+#define TCFG_GPS_EN_PORT                    IO_PORTA_10
+// 离线语音唤醒开关
+#define TCFG_ASR_UART_ENABLE                0
+#define TCFG_ASR_UART_RX_PORT               -1
 #define TCFG_ASR_UART_BAUDRATE              9600
+
+#define TCFG_CC_LCD_ENABLE                  0
+// 串口日志
 #undef TCFG_UART0_TX_PORT
 #define TCFG_UART0_TX_PORT                  IO_PORTA_09
 #undef TCFG_UART0_BAUDRATE
 #define TCFG_UART0_BAUDRATE                 1000000
+
 #undef TCFG_LOWPOWER_LOWPOWER_SEL
 #define TCFG_LOWPOWER_LOWPOWER_SEL          0
+
 #undef TCFG_IOKEY_ENABLE
 #define TCFG_IOKEY_ENABLE                   0
+
 #undef TCFG_CHIP_RESET_PIN
 #define TCFG_CHIP_RESET_PIN                 NO_CONFIG_PORT
+
 #undef TCFG_AUDIO_DAC_PA_PORT
 #define TCFG_AUDIO_DAC_PA_PORT              IO_PORTP_00  // U1 VPWR/PP0 -> MUTE -> HT6872 CTRL
 #undef TCFG_AUDIO_DAC_CONNECT_MODE

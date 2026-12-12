@@ -2,10 +2,9 @@
 #include "system/includes.h"
 #include "chechong_gps_uart.h"
 
-#ifdef CONFIG_BOARD_CHECHONG
+#if TCFG_GPS_ENABLE
 #include "../uart_v1.h"
 #include "chechong_position_tone.h"
-
 /* ATGM336H-5NR32-G: connect TXD0 to rx_pin, with a common ground.
  * Supply and enable the module before starting reception.
  *
@@ -17,7 +16,7 @@
  * after arranging a free UART AND RX pin. An occupied UART is never closed
  * or reconfigured here. Test mode only receives; supply/enable GPS externally.
  */
-#define GPS_UART_BAUDRATE       9600
+#define GPS_UART_BAUDRATE      9600
 #define GPS_RX_BUFFER_SIZE     2048
 #define GPS_LINE_BUFFER_SIZE   256
 #define GPS_NO_DATA_MS         5000
@@ -85,7 +84,6 @@ int cc_gps_get_snapshot(struct cc_gps_snapshot *out)
     }
     return out->valid ? 1 : 0;
 }
-
 static u8 fix_tone_triggered;
 
 static int gps_hex_digit(char c)

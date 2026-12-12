@@ -21,6 +21,8 @@ local tone_defaults =  {
 	{"来电",      srcdir .. '/tone_file/ring.wtg'},
 	{"最大音量",  srcdir .. '/tone_file/vol_max.wtg'},
 	{"成功连接服务器",  srcdir .. '/tone_file/serve_conn.wav'},
+	{"定位成功",  srcdir .. '/tone_file/succ_posi.wav'},
+	{"定位上传成功",  srcdir .. '/tone_file/succ_posiup.wav'},
 };
 
 -- 设置中文名称对应的文件名
@@ -46,6 +48,8 @@ cfg:addToneNameMap{
 	{"来电",            "ring"},
 	{"最大音量",        "vol_max"},
 	{"成功连接服务器",  "serve_conn"},
+	{"定位成功",  		"succ_posi"},
+	{"定位上传成功",  	"succ_posiup"},
 	-- 添加更多
 	-- 如果没有，就会使用文件名
 };

@@ -490,6 +490,15 @@ LED_PLATFORM_DATA_END()
 #if TCFG_SPI_LCD_ENABLE
 //推屏使用有专门硬件模块,不是普通spi模块,io固定,根据屏幕驱动类似输出时序
 LCD_SPI_PLATFORM_DATA_BEGIN(lcd_spi_data)
+#if TCFG_LCD_SPI_GC9B72_ENABLE
+    .pin_reset= IO_PORTG_03,
+    .pin_cs	= IO_PORTG_04,
+    .pin_bl = TCFG_BACKLIGHT_PWM_IO,
+    .pin_dc	= NO_CONFIG_PORT,
+    .pin_en	= NO_CONFIG_PORT,
+    .pin_te = NO_CONFIG_PORT,
+#endif /* TCFG_LCD_SPI_GC9B72_ENABLE */
+
 #if TCFG_LCD_SPI_SH8601A_ENABLE || TCFG_LCD_SPI_ICNA3310B_ENABLE
     .pin_reset= IO_PORTA_02,
     .pin_cs	= IO_PORTA_06,
@@ -1326,6 +1335,11 @@ void board_init()
     // VPWR doubles as PP0. Keep the amp shut down until the DAC stream starts.
     gpio_direction_output(TCFG_AUDIO_DAC_PA_PORT, 0);
     puts("[SPK] HT6872 CTRL on PP0, active high\n");
+#endif
+
+#if TCFG_GPS_ENABLE && (TCFG_GPS_EN_PORT != -1)
+    gpio_direction_output(TCFG_GPS_EN_PORT, 1);
+    puts("[GPS] GPS CTRL on PA10, active high\n");
 #endif
 #endif
 
