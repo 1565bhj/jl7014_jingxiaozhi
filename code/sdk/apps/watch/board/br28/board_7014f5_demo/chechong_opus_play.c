@@ -14,6 +14,7 @@
 #include "chechong_voice_input.h"
 #endif
 #include "chechong_opus_play.h"
+#include "chechong_position_tone.h"
 
 /* BR28 SDK profile 1 expects an 80-byte SILK packet and outputs 16 kHz PCM. */
 struct __OPUSLIB_DEC_OPS {
@@ -264,6 +265,7 @@ static void play_tick(void *priv)
 
 static int other_audio_busy(int cloud_reply)
 {
+    if (cloud_reply) cc_position_tone_yield();
     if (app_var.goto_poweroff_flag || tone_get_status() || bt_audio_is_running()) {
         return 1;
     }

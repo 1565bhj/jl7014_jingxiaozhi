@@ -3,5 +3,7 @@
 
 /* Called by the offline wake-word UART timer on the application task. */
 void chechong_dialog_wake(void);
+/* app_core only: includes recording/connection/reply wait, not just PCM. */
+int cc_dialog_audio_busy(void);
 
 #endif

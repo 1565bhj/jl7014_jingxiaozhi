@@ -12,6 +12,7 @@
 #include "chechong_voice_input.h"
 #include "chechong_opus_encode.h"
 #include "chechong_opus_play.h"
+#include "chechong_position_tone.h"
 #include "chechong_residual_echo.h"
 #include "chechong_rt_clock.h"
 #include "chechong_rt_cpu_clock.h"
@@ -672,6 +673,7 @@ void cc_duplex_mic_stop(void)
 
 static int start_duplex_mic(int buffer_before_connect)
 {
+    cc_position_tone_yield();
     if (phase != IDLE || voice.state != VOICE_IDLE || shutting_down || app_var.goto_poweroff_flag ||
         bt_audio_is_running() || tone_get_status() || chechong_opus_play_busy()) {
         return -1;
@@ -1179,6 +1181,7 @@ int chechong_mic_capture_busy(void)
 
 static void capture_request(int for_dialogue)
 {
+    cc_position_tone_yield();
     if (shutting_down || app_var.goto_poweroff_flag) {
         return;
     }

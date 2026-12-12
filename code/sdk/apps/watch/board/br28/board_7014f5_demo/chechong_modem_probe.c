@@ -26,6 +26,8 @@
 #include "chechong_voice_input.h"
 #endif
 #include "tone_player.h" 
+#include "chechong_position_tone.h"
+#include "chechong_dialog.h"
 
 // U3 main UART0 is on the 1.8 V side of Q1/Q8. JL UART0 and UART2
 // are already used by the log and the wake-word chip respectively.
@@ -393,6 +395,23 @@ static void begin_mic_network(void)
 #endif
 }
 #endif
+
+int cc_dialog_audio_busy(void)
+{
+#if CC_JOY_LIVE_MIC
+    if (dialog_state==DIALOG_CAPTURE || dialog_state==DIALOG_PLAYBACK) return 1;
+#if CC_JOY_DUPLEX
+    if (wake_pending || buffered_wake || (ws_tx && ws_tx->mic_started)) return 1;
+    if (dialog_state==DIALOG_NETWORK)
+        return !voice_phase || !ws_tx || !ws_tx->standby_ready;
+#else
+    if (dialog_state==DIALOG_NETWORK) return 1;
+#endif
+#elif CC_JOY_DEVICE_AUTH
+    return ws_tx!=NULL; /* Includes the fixed-question wait before first PCM. */
+#endif
+    return 0;
+}
 
 /* Use literal endpoint commands, which are also safe to put in logs. */
 static const char *step_command(unsigned index)
@@ -2241,8 +2260,8 @@ static void modem_tick(void *priv)
                    result.status, result.length, result.error ? result.error : "ok");
 #if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
             if (cc_scenic_parse_result(&result) == 1) {
-                int tone_rc = tone_play_by_path(TONE_RES_ROOT_PATH"tone/succ_posiup.*", 1);
-                printf("[SCENIC] position upload success tone ret=%d\n", tone_rc);
+                cc_position_tone_request(CC_POSITION_TONE_UPLOAD);
+                puts("[SCENIC] upload success tone queued; dialogue has priority\n");
             }
 #else
             /* Only this opt-in empty request logs a response body. Future
@@ -2625,5 +2644,7 @@ static int modem_probe_init(void)
 }
 
 late_initcall(modem_probe_init);
+#else
+int cc_dialog_audio_busy(void) { return 0; }
 #endif /* CC_JOY_MODEM_ENABLE */
 #endif

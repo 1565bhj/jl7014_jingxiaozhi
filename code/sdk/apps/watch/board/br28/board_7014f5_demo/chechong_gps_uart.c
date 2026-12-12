@@ -4,6 +4,7 @@
 
 #ifdef CONFIG_BOARD_CHECHONG
 #include "../uart_v1.h"
+#include "chechong_position_tone.h"
 
 /* ATGM336H-5NR32-G: connect TXD0 to rx_pin, with a common ground.
  * Supply and enable the module before starting reception.
@@ -84,6 +85,8 @@ int cc_gps_get_snapshot(struct cc_gps_snapshot *out)
     }
     return out->valid ? 1 : 0;
 }
+
+static u8 fix_tone_triggered;
 
 static int gps_hex_digit(char c)
 {
@@ -333,6 +336,11 @@ static void gps_parse_rmc(char **fields, unsigned count)
     }
     printf("[GPS][RMC] fix=valid UTC=%s %s lat=%s lon=%s speed=%s km/h\n",
            date, time, lat, lon, speed);
+    if (!fix_tone_triggered) {
+        fix_tone_triggered = 1;
+        cc_position_tone_request(CC_POSITION_TONE_FIX);
+        puts("[GPS] positioning tone queued; dialogue has priority\n");
+    }
 }
 
 static void gps_parse_gga(char **fields, unsigned count)
