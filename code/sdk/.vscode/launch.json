@@ -8,8 +8,8 @@
       "args": [],
       "stopAtEntry": false,
       "console": "externalTerminal",
-      "cwd": "e:/Levi/jieli-chatbot/7014/cc_jl7014/code/sdk/apps/watch/board/br28/board_7014f5_demo",
-      "program": "e:/Levi/jieli-chatbot/7014/cc_jl7014/code/sdk/apps/watch/board/br28/board_7014f5_demo/build/Debug/outDebug"
+      "cwd": "${workspaceFolder}/apps/watch/board/br28/board_7014f5_demo",
+      "program": "${workspaceFolder}/apps/watch/board/br28/board_7014f5_demo/build/Debug/outDebug"
     }
   ]
 }
