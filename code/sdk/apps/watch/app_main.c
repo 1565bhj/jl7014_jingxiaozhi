@@ -132,7 +132,7 @@ extern void user_file_flash_file_download_init(void);
 static void chechong_power_key_scan(void *priv)
 {
     enum {
-        WAIT_BOOT_RELEASE, WAIT_PRESS, MEASURE_PRESS, WAIT_OFF_RELEASE, SHUTTING_DOWN
+        WAIT_BOOT_RELEASE, WAIT_PRESS, MEASURE_PRESS, SHUTTING_DOWN
     };
     static u8 state = WAIT_BOOT_RELEASE;
     static u8 last_pressed = 1;
@@ -162,23 +162,18 @@ static void chechong_power_key_scan(void *priv)
         }
         break;
     case MEASURE_PRESS:
-        if (!pressed) {
-#if CC_SCENIC_DIALOG_ACTIVE
-            if (changed_at - pressed_at < TCFG_POWER_KEY_HOLD_MS) cc_dialog_key_toggle();
-#endif
-            state = WAIT_PRESS;
-        } else if (now - pressed_at >= TCFG_POWER_KEY_HOLD_MS) {
-            puts("[CC] S4 held; release to power off\n");
-            state = WAIT_OFF_RELEASE;
+        /* Use the release edge time so debounce cannot turn a short press into a hold. */
+        if ((pressed ? now : changed_at) - pressed_at >= TCFG_POWER_KEY_HOLD_MS) {
+            state = SHUTTING_DOWN;
+            puts("[CC] S4 held 2 s; shutting down\n");
             chechong_lcd_stop();
             chechong_mic_capture_shutdown();
-        }
-        break;
-    case WAIT_OFF_RELEASE:
-        if (!pressed) {
-            state = SHUTTING_DOWN;
-            puts("[CC] S4 released; shutting down\n");
             sys_enter_soft_poweroff(NULL);
+        } else if (!pressed) {
+#if CC_SCENIC_DIALOG_ACTIVE
+            cc_dialog_key_toggle();
+#endif
+            state = WAIT_PRESS;
         }
         break;
     }
