@@ -211,7 +211,11 @@ int cc_scenic_test_queue(unsigned now)
     if (!body || !cJSON_PrintPreallocated(root,body,CC_HTTPS_REQUEST_MAX+1,0)) goto done;
     printf("[SCENIC] GPS=REAL age_ms=%u UTC=%s %s; BLE=REAL count=%u; gps_acc=unknown (omitted)\n",
            (unsigned)gps.age_ms,gps.utc_date,gps.utc_time,selected);
+#if CC_SCENIC_DIALOG_ACTIVE
+    printf("[SCENIC] TEST sample device_id=%s; periodic fresh GPS/BLE in standby\n",CC_SCENIC_TEST_DEVICE_ID);
+#else
     printf("[SCENIC] TEST sample device_id=%s; one request per boot\n",CC_SCENIC_TEST_DEVICE_ID);
+#endif
     log_text("request",body);
     /* JSON construction and serial logs take time. Recheck the live fix and
      * the captured position's age immediately before copying it to the queue. */

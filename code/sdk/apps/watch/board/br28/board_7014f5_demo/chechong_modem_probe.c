@@ -431,9 +431,13 @@ void cc_dialog_key_toggle(void)
 }
 
 #if CC_SCENIC_DIALOG_ACTIVE
+enum { SCENIC_UPLOAD_INTERVAL_MS = 10000U };
+static u8 scenic_upload_attempted, scenic_upload_inflight;
+static u32 scenic_upload_at;
 static int scenic_dialog_idle(void)
 {
-    return dialog_state == DIALOG_NETWORK && step == HTTPS_HEAD && voice_phase &&
+    return !app_var.goto_poweroff_flag && dialog_state == DIALOG_NETWORK &&
+           step == HTTPS_HEAD && voice_phase &&
            ws_tx && ws_tx->standby_ready && !ws_tx->mic_started && !wake_pending &&
            !buffered_wake && !http_error && !http_peer_closed &&
            !cc_dialog_audio_busy() && !chechong_opus_play_busy();
@@ -448,6 +452,25 @@ static void scenic_dialog_result(void)
     if (cc_scenic_parse_result(&result) == 1)
         cc_position_tone_request(CC_POSITION_TONE_UPLOAD);
     cc_https_release();
+    scenic_upload_inflight = 0;
+}
+static void scenic_dialog_upload(u32 now)
+{
+    /* Keep at most one exchange, including its not-yet-consumed result.
+     * Busy time is not a backlog: sample fresh GPS/BLE only in standby. */
+    if (scenic_upload_inflight || cc_https_busy() ||
+        (scenic_upload_attempted && now - scenic_upload_at < SCENIC_UPLOAD_INTERVAL_MS) ||
+        !scenic_dialog_idle() || tone_get_status() || waiting || attempts ||
+        rtcp_active || used || ws_tx->queued || uart_is_send_complete(UART_NUM_1) != 1) return;
+    int queued = cc_scenic_test_queue(now);
+    if (queued == 1) return; /* No fresh GPS/BLE yet; keep waiting. */
+    /* Queue failures are paced too. A later period samples a NEW position;
+     * the HTTP transport never replays an uncertain POST. */
+    scenic_upload_at = timer_get_ms();
+    scenic_upload_attempted = 1;
+    scenic_upload_inflight = queued == 0;
+    printf("[SCENIC] periodic upload queued rc=%d interval_ms=%u\n",
+           queued, (unsigned)SCENIC_UPLOAD_INTERVAL_MS);
 }
 #endif
 
@@ -2271,14 +2294,7 @@ static void modem_tick(void *priv)
     }
 #endif
 #if CC_SCENIC_DIALOG_ACTIVE
-    /* Submit once per boot, only with a live standby WSS. GPS/BLE are read
-     * now, not captured while waiting for a user conversation to end. */
-    if (!https_test_sent && scenic_dialog_idle() && !tone_get_status() &&
-        !waiting && !attempts && !rtcp_active && !used && !ws_tx->queued &&
-        uart_is_send_complete(UART_NUM_1) == 1) {
-        int queued = cc_scenic_test_queue(now);
-        if (queued != 1) https_test_sent = 1;
-    }
+    scenic_dialog_upload(now);
 #endif
     int https_grant = https_service_ready;
 #if CC_SCENIC_DIALOG_ACTIVE
@@ -2699,7 +2715,7 @@ static int modem_probe_init(void)
     }
     printf("[4G] BEGIN PC1=on UART1 TX=PB4 RX=PB5 %u 8N1\n", (unsigned)cfg.baud_rate);
 #if CC_SCENIC_DIALOG_ACTIVE
-    puts("[SCENIC] coexist mode: JD voice first, HTTP:8001 real GPS/BLE once in standby\n");
+    puts("[SCENIC] coexist mode: JD voice first, HTTP:8001 real GPS/BLE every 10 s when idle\n");
 #endif
 #if CC_JOY_DUPLEX
     begin_mic_network();
