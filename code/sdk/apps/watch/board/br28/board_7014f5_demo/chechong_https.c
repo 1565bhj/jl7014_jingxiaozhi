@@ -37,6 +37,8 @@
 #define COMMAND_MS 5000U
 #define OPEN_MS 30000U
 #define RESPONSE_MS 30000U
+/* Native POST response deadline, measured from MHTTPREQUEST submission. */
+#define NATIVE_RESPONSE_MS 10000U
 #define TOTAL_MS 120000U
 
 enum { H_LIST, H_WRITE, H_READ, H_SET, H_VERIFY, H_OPEN, H_SEND, H_REPLY, H_CLOSE, H_DONE };
@@ -621,7 +623,7 @@ int cc_https_poll(unsigned now,int grant)
     if (http->error && http->state!=H_CLOSE && http->state!=N_TERM && http->state!=N_DELETE) return 0;
     if (http->native && http->state==N_WAIT) {
         if (http->native_event) http->state=N_READ_HEADER;
-        else if (now-http->response_at>=100000U) {
+        else if (now-http->response_at>=NATIVE_RESPONSE_MS) {
             fail("native_response_timeout");http->state=N_TERM;
         } else return 0;
     }
@@ -664,7 +666,7 @@ int cc_https_poll(unsigned now,int grant)
     case N_ENCODING:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"encoding\",%d,0,0",http->native_id);break;
     case N_HEADER:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"header\",%d,\"Connection: close\"",http->native_id);break;
     case N_TYPE:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPHEADER=%d,0,0,\"Content-Type: application/json; charset=utf-8\"",http->native_id);break;
-    case N_TIMEOUT:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"timeout\",%d,60,30,10",http->native_id);break;
+    case N_TIMEOUT:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"timeout\",%d,60,%u,10",http->native_id,(unsigned)(NATIVE_RESPONSE_MS/1000U));break;
     case N_CID:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"cid\",%d,1",http->native_id);break;
     case N_NORMAL:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"chunked\",%d,0",http->native_id);break;
     case N_CONTENT:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCONTENT=%d,0,%u",http->native_id,http->request_size);http->prompt=0;break;
