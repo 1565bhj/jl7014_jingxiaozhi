@@ -1625,6 +1625,9 @@ DAC硬件上的连接方式,可选的配置：
 #ifndef CC_SCENIC_DIALOG_ENABLE
 #define CC_SCENIC_DIALOG_ENABLE              1 // JD duplex + scenic HTTP:8001
 #endif
+#ifndef CC_SCENIC_SIMULATED_UPLOAD
+#define CC_SCENIC_SIMULATED_UPLOAD           0 // 设备端复现固定 GPS/BLE 请求，正常模式关闭
+#endif
 
 // Scenic stage 2: BLE observer only; no GATT connections or UART usage.
 #define TCFG_CC_BLE_SCAN_ENABLE             1

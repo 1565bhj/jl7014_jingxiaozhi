@@ -168,6 +168,15 @@ end:
 }
 int cc_scenic_test_queue(unsigned now)
 {
+#if CC_SCENIC_SIMULATED_UPLOAD
+    static const char simulated_body[] = "{\"device_id\":\"JXZ-TERM-0001\",\"lon\":113.77757900000000,\"lat\":22.690645300000000,\"ble\":[{\"name\":\"LEXAC92ECB2B276\",\"rssi\":-70},{\"name\":\"Sf112515c5816d367C\",\"rssi\":-78},{\"name\":\"BYD_BLE5\",\"rssi\":-78},{\"name\":\"CARKEY504\",\"rssi\":-79},{\"name\":\"MiCar6BEA\",\"rssi\":-80},{\"name\":\"TL_BGPSBEOZB_B125\",\"rssi\":-81},{\"name\":\"TXZ65828(BLE)\",\"rssi\":-82},{\"name\":\"CTCSJ07528\",\"rssi\":-83},{\"name\":\"3244-ble\",\"rssi\":-84},{\"name\":\"ZXH_BA04_FEC01CFF\",\"rssi\":-84},{\"name\":\"BYD BLE3\",\"rssi\":-85},{\"name\":\"BTM1639862\",\"rssi\":-87},{\"name\":\"HBB8895167864SOC030\",\"rssi\":-87},{\"name\":\"CARKEY225\",\"rssi\":-87}]}";
+    (void)now;
+    printf("[SCENIC] SIMULATED GPS/BLE body_bytes=%u\n", (unsigned)(sizeof(simulated_body)-1));
+    log_text("request", simulated_body);
+    int rc = cc_https_native_post_json(simulated_body, sizeof(simulated_body)-1);
+    printf("[SCENIC] simulated queued rc=%d\n", rc);
+    return rc;
+#else
     if (checked && now-last_check<SNAPSHOT_CHECK_MS) return 1;
     checked=1;last_check=now;
     struct cc_gps_snapshot gps;
@@ -228,6 +237,7 @@ int cc_scenic_test_queue(unsigned now)
 done:
     if (rc<0) puts("[SCENIC] request not queued: allocation/length/transport unavailable\n");
     free(body);cJSON_Delete(root);free(scan);return rc;
+#endif
 }
 #else
 int cc_scenic_test_queue(unsigned now) { (void)now;return -1; }
