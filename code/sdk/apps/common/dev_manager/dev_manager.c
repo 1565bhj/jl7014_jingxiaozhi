@@ -1089,7 +1089,11 @@ static void dev_manager_task(void *p)
 	/* dev_manager_set_valid_by_logo(TCFG_NANDFLASH_FAT_ROOT, 0);///将设备设置为无效设备 */
 #endif
 #if FLASH_INSIDE_REC_ENABLE
+#ifdef CONFIG_INSIDE_REC_CAPACITY
+    set_rec_capacity(CONFIG_INSIDE_REC_CAPACITY);
+#else
     set_rec_capacity(512*1024);//需要先设置容量,注意要小于Ini文件设置大小.
+#endif
     _sdfile_rec_init();
 	dev_manager_add("rec_sdfile");
 #endif

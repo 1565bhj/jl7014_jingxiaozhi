@@ -556,6 +556,17 @@ DEBUG_OPT = CONFIG_DEBUG_OPT;
 #endif /* #if (define CONFIG_DEBUG_RECORD_ENABLE && CONFIG_DEBUG_RECORD_ENABLE) */
 
 
+// Reserved internal flash area used by rec_sdfile; kept separate from code/VM.
+#if FLASH_INSIDE_REC_ENABLE
+REC_ADR = AUTO;
+#ifdef CONFIG_INSIDE_REC_CAPACITY
+REC_LEN = CONFIG_INSIDE_REC_CAPACITY;
+#else
+REC_LEN = 0x80000;
+#endif
+REC_OPT = 1;
+#endif
+
 BTIF_ADR = CONFIG_BTIF_ADDR;
 BTIF_LEN = CONFIG_BTIF_LEN;
 BTIF_OPT = CONFIG_BTIF_OPT;

@@ -11,7 +11,7 @@
 
 #define SCENIC_AUDIO_QUEUE_MAX 4
 #define SCENIC_AUDIO_URL_MAX 1024
-#define SCENIC_AUDIO_FILE "storage/rec_nor/C/scenic_tmp.mp3"
+#define SCENIC_AUDIO_FILE "mnt/rec_sdfile/C/scenic_tmp.mp3"
 #define SCENIC_AUDIO_RECENT_MAX 8
 #define SCENIC_AUDIO_DEDUP_MS (10U * 60U * 1000U)
 static char urls[SCENIC_AUDIO_QUEUE_MAX][SCENIC_AUDIO_URL_MAX];

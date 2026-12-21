@@ -118,7 +118,10 @@
 #define TCFG_NOR_FS                  		ENABLE_THIS_MOUDLE
 #define TCFG_NOR_FAT                  		DISABLE_THIS_MOUDLE
 #define TCFG_NOR_VM                  		ENABLE_THIS_MOUDLE
-#define TCFG_NOR_REC                  		ENABLE_THIS_MOUDLE
+#define TCFG_NOR_REC                  		DISABLE_THIS_MOUDLE
+// Internal flash cache for one downloaded scenic MP3 (max 512 KiB).
+#define FLASH_INSIDE_REC_ENABLE             1
+#define CONFIG_INSIDE_REC_CAPACITY          0x100000
 #define TCFG_NORFLASH_SFC_DEV_ENABLE 		ENABLE_THIS_MOUDLE
 #define TCFG_NORFLASH_DEV_ENABLE		    DISABLE_THIS_MOUDLE
 #define TCFG_NANDFLASH_DEV_ENABLE		    DISABLE_THIS_MOUDLE
