@@ -19,6 +19,7 @@ static char recent_urls[SCENIC_AUDIO_RECENT_MAX][SCENIC_AUDIO_URL_MAX];
 static unsigned recent_at[SCENIC_AUDIO_RECENT_MAX], recent_next;
 static unsigned head, count;
 static enum { AUDIO_IDLE, AUDIO_DOWNLOADING, AUDIO_READY, AUDIO_PLAYING } state;
+static unsigned diagnostic_at;
 
 static int queue_contains(const char *url)
 {
@@ -86,6 +87,13 @@ int cc_scenic_audio_busy(void)
 void cc_scenic_audio_poll(void)
 {
     struct cc_https_result result;
+    unsigned now = timer_get_ms();
+    int dialog = dialogue_busy();
+    if (count && now - diagnostic_at >= 1000) {
+        diagnostic_at = now;
+        printf("[SCENIC-AUDIO] wait state=%d queued=%u dialog=%d tone=%d https=%d\n",
+               state, count, dialog, tone_get_status(), cc_https_busy());
+    }
     if (state == AUDIO_DOWNLOADING && cc_https_get_result(&result) == 1) {
         int ok = !result.error && result.status >= 200 && result.status < 300 && result.length;
         cc_https_release();
@@ -93,7 +101,7 @@ void cc_scenic_audio_poll(void)
         if (!ok && count) { head = (head + 1) % SCENIC_AUDIO_QUEUE_MAX; count--; }
         printf("[SCENIC-AUDIO] download %s bytes=%u queued=%u\n", ok ? "ok" : "failed", result.length, count);
     }
-    if (dialogue_busy()) {
+    if (dialog) {
         if (state == AUDIO_PLAYING) cc_scenic_audio_yield();
         return;
     }
@@ -111,7 +119,9 @@ void cc_scenic_audio_poll(void)
 }
 static int scenic_audio_init(void)
 {
-    return sys_timer_add(NULL, (void (*)(void *))cc_scenic_audio_poll, 100) ? 0 : -1;
+    int timer_id = sys_timer_add(NULL, (void (*)(void *))cc_scenic_audio_poll, 100);
+    printf("[SCENIC-AUDIO] init timer_id=%d\n", timer_id);
+    return timer_id ? 0 : -1;
 }
 late_initcall(scenic_audio_init);
 #endif
