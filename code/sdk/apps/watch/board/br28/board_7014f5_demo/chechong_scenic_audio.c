@@ -137,9 +137,8 @@ void cc_scenic_audio_poll(void)
     }
     if (state == AUDIO_IDLE && count && !cc_https_busy() && !tone_get_status()) {
         download_offset = 0;
-        int rc = cc_https_native_get_file_range(urls[head], SCENIC_AUDIO_FILE,
-                                                0, SCENIC_AUDIO_RANGE_SIZE - 1U, 0);
-        if (!rc) { state = AUDIO_DOWNLOADING; puts("[HTTP][SCENIC-AUDIO] download started range=0-204799\n"); }
+        int rc = cc_https_native_get_file(urls[head], SCENIC_AUDIO_FILE);
+        if (!rc) { state = AUDIO_DOWNLOADING; puts("[HTTP][SCENIC-AUDIO] full download started\n"); }
         else {
             printf("[HTTP][SCENIC-AUDIO] download request failed rc=%d file=%s url=%s\n",
                    rc, SCENIC_AUDIO_FILE, urls[head]);

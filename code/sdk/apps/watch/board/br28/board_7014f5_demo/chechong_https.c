@@ -288,8 +288,16 @@ int cc_https_native_get_file_range(const char *url, const char *path,
 }
 int cc_https_native_get_file(const char *url, const char *path)
 {
-    return cc_https_native_get_file_range(url, path, 0,
-                                          NATIVE_DOWNLOAD_RANGE - 1U, 0);
+    int rc = cc_https_native_get_file_range(url, path, 0,
+                                            NATIVE_DOWNLOAD_RANGE - 1U, 0);
+    if (!rc) {
+        /* One-shot mode deliberately omits Range and accepts the server's
+         * complete 200 response. The max range only sizes the local request
+         * object; the streamed response is still bounded by MAX. */
+        http->download_range = 0;
+        printf("[HTTP][HTTPS-NATIVE] full download mode; no Range header\n");
+    }
+    return rc;
 }
 int cc_https_is_file_download(void)
 {
@@ -920,11 +928,15 @@ int cc_https_poll(unsigned now,int grant)
                    http->native_id, http->native_download ? "keep-alive" : "close");
         break;
     case N_TYPE:
-        if (http->native_download) {
+        if (http->native_download && http->download_range) {
             n=snprintf(http->command,sizeof(http->command),
                        "AT+MHTTPHEADER=%d,0,0,\"Range: bytes=%u-%u\"",
                        http->native_id, http->download_range_start,
                        http->download_range_end);
+        } else if (http->native_download) {
+            n=snprintf(http->command,sizeof(http->command),
+                       "AT+MHTTPHEADER=%d,0,0,\"Accept: audio/mpeg\"",
+                       http->native_id);
         } else n=snprintf(http->command,sizeof(http->command),
                           "AT+MHTTPHEADER=%d,0,0,\"Content-Type: application/json; charset=utf-8\"",
                           http->native_id);
