@@ -116,7 +116,7 @@
 //                                 FLASH 配置                                      //
 //*********************************************************************************//
 #define TCFG_NOR_FS                  		ENABLE_THIS_MOUDLE
-#define TCFG_NOR_FAT                  		DISABLE_THIS_MOUDLE
+#define TCFG_NOR_FAT                  		ENABLE_THIS_MOUDLE
 #define TCFG_NOR_VM                  		ENABLE_THIS_MOUDLE
 #define TCFG_NOR_REC                  		DISABLE_THIS_MOUDLE
 #define TCFG_NORFLASH_SFC_DEV_ENABLE 		ENABLE_THIS_MOUDLE
