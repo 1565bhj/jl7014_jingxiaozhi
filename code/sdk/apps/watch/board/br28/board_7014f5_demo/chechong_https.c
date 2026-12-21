@@ -263,8 +263,17 @@ int cc_https_native_get_file_range(const char *url, const char *path,
     if (end < start || end - start + 1U > NATIVE_DOWNLOAD_RANGE) {
         free(http); http = NULL; return -1;
     }
-    http->download_file = fopen(path, append ? "a+" : "w+");
+    /* rec_sdfile supports write/create and read/open; it does not implement a+
+     * append semantics. Reopen the existing recording file as r+ and seek to
+     * its end before writing the next HTTP range. */
+    http->download_file = fopen(path, append ? "r+" : "w+");
     if (!http->download_file) { free(http); http = NULL; return -1; }
+    if (append && fseek(http->download_file, 0, SEEK_END)) {
+        printf("[HTTP][HTTPS-NATIVE] append seek failed path=%s\n", path);
+        fclose(http->download_file); free(http); http = NULL; return -1;
+    }
+    printf("[HTTP][HTTPS-NATIVE] file open mode=%s append=%u\n",
+           append ? "r+" : "w+", (unsigned)append);
     strcpy(http->download_path, path);
     http->native = 1; http->native_download = 1; http->native_tls = tls; http->native_id = -1;
     http->download_range = 1; http->download_append = append ? 1 : 0;
