@@ -30,7 +30,7 @@ static int waiting_for(int reason, unsigned now)
 static void log_text(const char *field, const char *text)
 {
     char chunk[97];
-    if (!text || !*text) { printf("[SCENIC] %s=(empty)\n",field);return; }
+    if (!text || !*text) { printf("[HTTP][SCENIC] %s=(empty)\n",field);return; }
     unsigned offset=0, length=strlen(text);
     while (offset<length) {
         unsigned n=MIN(96U,length-offset);
@@ -164,18 +164,18 @@ static int valid_id(const cJSON *field)
 int cc_scenic_parse_result(const struct cc_https_result *result)
 {
     if (!result || !result->ready) return -1;
-    if (result->error) { printf("[SCENIC] transport failed=%s\n",result->error);return -1; }
-    printf("[SCENIC] HTTP status=%u bytes=%u\n",result->status,result->length);
+    if (result->error) { printf("[HTTP][SCENIC] transport failed=%s\n",result->error);return -1; }
+    printf("[HTTP][SCENIC] HTTP status=%u bytes=%u\n",result->status,result->length);
     if (result->status<200 || result->status>=300) {
-        puts("[SCENIC] HTTP non-success; no scenic accepted\n");return -1;
+        puts("[HTTP][SCENIC] HTTP non-success; no scenic accepted\n");return -1;
     }
     if (!bounded_json(result->body,result->length)) {
-        puts("[SCENIC] JSON rejected: empty/length/depth/token limit\n");return -1;
+        puts("[HTTP][SCENIC] JSON rejected: empty/length/depth/token limit\n");return -1;
     }
     char *normalized_body = NULL;
     unsigned normalized_length = 0;
     if (!normalize_trailing_commas(result->body,result->length,&normalized_body,&normalized_length)) {
-        puts("[SCENIC] JSON rejected: trailing comma normalization allocation failed\n");
+        puts("[HTTP][SCENIC] JSON rejected: trailing comma normalization allocation failed\n");
         return -1;
     }
     const char *parse_body = normalized_body ? normalized_body : result->body;
@@ -192,11 +192,11 @@ int cc_scenic_parse_result(const struct cc_https_result *result)
         problem="conflicting result/code";goto end;
     }
     if (!valid_string(message,2048,0) || !valid_string(alternative,2048,0)) { problem="error message type/length";goto end; }
-    printf("[SCENIC] schema=%s status=%u\n",FIELD(root,"result")?"result/errorinfo":"code/message",value);
+    printf("[HTTP][SCENIC] schema=%s status=%u\n",FIELD(root,"result")?"result/errorinfo":"code/message",value);
     if (cJSON_IsString(message)) log_text("errorinfo",message->valuestring);
     if (cJSON_IsString(alternative)) log_text("message",alternative->valuestring);
     if (value) {
-        puts("[SCENIC] business non-success/no-hit; backend details above (not a transport failure)\n");
+        puts("[HTTP][SCENIC] business non-success/no-hit; backend details above (not a transport failure)\n");
         outcome=0;goto end;
     }
     unsigned declared;
@@ -232,7 +232,7 @@ int cc_scenic_parse_result(const struct cc_https_result *result)
     }
     outcome=1;
 end:
-    if (outcome<0) { printf("[SCENIC] response rejected=%s\n",problem);log_text("raw",result->body); }
+    if (outcome<0) { printf("[HTTP][SCENIC] response rejected=%s\n",problem);log_text("raw",result->body); }
     cJSON_Delete(root);free(normalized_body);return outcome;
 }
 int cc_scenic_test_queue(unsigned now)
@@ -240,10 +240,10 @@ int cc_scenic_test_queue(unsigned now)
 #if CC_SCENIC_SIMULATED_UPLOAD
     static const char simulated_body[] = "{\"device_id\":\"JXZ-TERM-0001\",\"lon\":113.77757900000000,\"lat\":22.690645300000000,\"ble\":[{\"name\":\"LEXAC92ECB2B276\",\"rssi\":-70},{\"name\":\"Sf112515c5816d367C\",\"rssi\":-78},{\"name\":\"BYD_BLE5\",\"rssi\":-78},{\"name\":\"CARKEY504\",\"rssi\":-79},{\"name\":\"MiCar6BEA\",\"rssi\":-80},{\"name\":\"TL_BGPSBEOZB_B125\",\"rssi\":-81},{\"name\":\"TXZ65828(BLE)\",\"rssi\":-82},{\"name\":\"CTCSJ07528\",\"rssi\":-83},{\"name\":\"3244-ble\",\"rssi\":-84},{\"name\":\"ZXH_BA04_FEC01CFF\",\"rssi\":-84},{\"name\":\"BYD BLE3\",\"rssi\":-85},{\"name\":\"BTM1639862\",\"rssi\":-87},{\"name\":\"HBB8895167864SOC030\",\"rssi\":-87},{\"name\":\"CARKEY225\",\"rssi\":-87}]}";
     (void)now;
-    printf("[SCENIC] SIMULATED GPS/BLE body_bytes=%u\n", (unsigned)(sizeof(simulated_body)-1));
+    printf("[HTTP][SCENIC] SIMULATED GPS/BLE body_bytes=%u\n", (unsigned)(sizeof(simulated_body)-1));
     log_text("request", simulated_body);
     int rc = cc_https_native_post_json(simulated_body, sizeof(simulated_body)-1);
-    printf("[SCENIC] simulated queued rc=%d\n", rc);
+    printf("[HTTP][SCENIC] simulated queued rc=%d\n", rc);
     return rc;
 #else
     if (checked && now-last_check<SNAPSHOT_CHECK_MS) return 1;
@@ -290,9 +290,9 @@ int cc_scenic_test_queue(unsigned now)
     printf("[SCENIC] GPS=REAL age_ms=%u UTC=%s %s; BLE=REAL count=%u; gps_acc=unknown (omitted)\n",
            (unsigned)gps.age_ms,gps.utc_date,gps.utc_time,selected);
 #if CC_SCENIC_DIALOG_ACTIVE
-    printf("[SCENIC] TEST sample device_id=%s; periodic fresh GPS/BLE in standby\n",CC_SCENIC_TEST_DEVICE_ID);
+    printf("[HTTP][SCENIC] TEST sample device_id=%s; periodic fresh GPS/BLE in standby\n",CC_SCENIC_TEST_DEVICE_ID);
 #else
-    printf("[SCENIC] TEST sample device_id=%s; one request per boot\n",CC_SCENIC_TEST_DEVICE_ID);
+    printf("[HTTP][SCENIC] TEST sample device_id=%s; one request per boot\n",CC_SCENIC_TEST_DEVICE_ID);
 #endif
     log_text("request",body);
     /* JSON construction and serial logs take time. Recheck the live fix and
@@ -302,9 +302,9 @@ int cc_scenic_test_queue(unsigned now)
         rc=waiting_for(1,timer_get_ms());goto done;
     }
     rc=cc_https_native_post_json_fresh(body,strlen(body),gps.updated_ms,CC_GPS_MAX_AGE_MS);
-    printf("[SCENIC] queued rc=%d\n",rc);
+    printf("[HTTP][SCENIC] queued rc=%d\n",rc);
 done:
-    if (rc<0) puts("[SCENIC] request not queued: allocation/length/transport unavailable\n");
+    if (rc<0) puts("[HTTP][SCENIC] request not queued: allocation/length/transport unavailable\n");
     free(body);cJSON_Delete(root);free(scan);return rc;
 #endif
 }

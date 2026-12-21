@@ -455,7 +455,7 @@ static void scenic_dialog_result(void)
     scenic_upload_inflight = 0;
     scenic_upload_attempted = 1;
     scenic_upload_at = timer_get_ms();
-    printf("[SCENIC] HTTP exchange finished; next upload cooldown_ms=%u\n",
+    printf("[HTTP][SCENIC] HTTP exchange finished; next upload cooldown_ms=%u\n",
            (unsigned)SCENIC_UPLOAD_COOLDOWN_MS);
 }
 static void scenic_dialog_upload(u32 now)
@@ -474,7 +474,7 @@ static void scenic_dialog_upload(u32 now)
     scenic_upload_attempted = 1;
     scenic_upload_inflight = queued == 0;
     if (queued != 0) scenic_upload_at = timer_get_ms();
-    printf("[SCENIC] upload queued rc=%d cooldown_ms=%u\n",
+    printf("[HTTP][SCENIC] upload queued rc=%d cooldown_ms=%u\n",
            queued, (unsigned)SCENIC_UPLOAD_COOLDOWN_MS);
 }
 #endif
@@ -526,7 +526,7 @@ static void finish_probe(const char *reason)
     cc_https_unbind(reason ? reason : "modem_session_finished");
     if (reason && native_owned && step < NATIVE_DELETE &&
         strcmp(reason, "modem_restarted") && strcmp(reason, "poweroff")) {
-        printf("[4G] Native HTTPS failure cmd=%s reason=%s\n", step_command(step), reason);
+        printf("[HTTP][4G] Native HTTPS failure cmd=%s reason=%s\n", step_command(step), reason);
         if (waiting && strcmp(reason, "native_modem_error")) {
             // A late OK for this command might later look like the cleanup reply.
             native_cleanup_uncertain = 1;
@@ -582,14 +582,14 @@ static void finish_probe(const char *reason)
 #else
         int passed = !reason && !http_error && http_complete && http_send_ok && http_send_count;
         if (http_error) {
-            printf("[4G] HTTPS HEAD failure=%s\n", http_error);
+            printf("[HTTP][4G] HTTPS HEAD failure=%s\n", http_error);
         }
-        printf("[4G] HTTPS HEAD END outcome=%s status=%u header_bytes=%u close=%s\n",
+        printf("[HTTP][4G] HTTPS HEAD END outcome=%s status=%u header_bytes=%u close=%s\n",
                passed ? "pass" : "fail", http_status, http_header_bytes, http_close);
 #endif
     }
     if (native_started) {
-        printf("[4G] Native HTTPS END socket=559 result=%s status=%d err=%d cleanup=%s\n",
+        printf("[HTTP][4G] Native HTTPS END socket=559 result=%s status=%d err=%d cleanup=%s\n",
                native_result, native_status, native_err, native_cleanup);
     }
 #if CC_JOY_DEVICE_AUTH
@@ -1110,7 +1110,7 @@ static const char *complete_async_result(void)
         }
 #endif
         if (!CC_JOY_DUPLEX && step == TLS_OPEN && tls_socket() == 1 && tls_open_code == 559) {
-            puts("[4G] Native HTTPS BEGIN socket=559 host=ws.joyinside.com context=1\n");
+            puts("[HTTP][4G] Native HTTPS BEGIN socket=559 host=ws.joyinside.com context=1\n");
             native_started = 1;
             set_native_step(TLS_559_STATE);
             async_command_ok = async_result = tcp_disconnected = 0;
@@ -1183,7 +1183,7 @@ static const char *complete_async_result(void)
             }
         }
 #else
-        puts("[4G] HTTPS HEAD BEGIN ws.joyinside.com:443 path=/ id=1\n");
+        puts("[HTTP][4G] HTTPS HEAD BEGIN ws.joyinside.com:443 path=/ id=1\n");
         prepare_socket_send((const u8 *)http_request, sizeof(http_request) - 1);
 #endif
     }
@@ -1383,7 +1383,7 @@ static const char *complete_command(void)
 #if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
             puts("[SCENIC] service ready; wait for REAL GPS and BLE; sample device ID; one request per boot\n");
 #else
-            puts("[HTTPS] service ready; one empty JSON probe, no GPS/BLE/device data\n");
+            puts("[HTTP][HTTPS] service ready; one empty JSON probe, no GPS/BLE/device data\n");
 #endif
             return NULL;
         }
@@ -1735,7 +1735,7 @@ static const char *accept_native_event(const char *p)
             return "native_invalid_response";
         }
         native_status = status;
-        printf("[4G] Native HTTPS received status=%d header_bytes=%d\n", status, bytes);
+        printf("[HTTP][4G] Native HTTPS received status=%d header_bytes=%d\n", status, bytes);
     } else {
         return "native_unexpected_event";
     }
@@ -1750,7 +1750,7 @@ static const char *accept_native_line(void)
         const char *err = accept_native_event(line + 10);
         if (err) {
             native_result = "inconclusive";
-            printf("[4G] Native HTTPS conflicting completion reason=%s\n", err);
+            printf("[HTTP][4G] Native HTTPS conflicting completion reason=%s\n", err);
         }
         return NULL;  // Still drain the DELETE command's own reply.
     }
@@ -1761,7 +1761,7 @@ static const char *accept_native_line(void)
         return accept_native_event(line + 10);
     }
     if (!strcmp(line, "ERROR") || !strncmp(line, "+CME ERROR", 10)) {
-        printf("[4G] Native HTTPS RX %s\n", line);
+        printf("[HTTP][4G] Native HTTPS RX %s\n", line);
         if (step == NATIVE_CREATE && native_id < 0) {
             native_cleanup = "not_created";
         }
@@ -1795,7 +1795,7 @@ static const char *accept_native_line(void)
         if (step == NATIVE_CREATE) {
             native_owned = 1;
         } else if (step == NATIVE_VERIFY) {
-            printf("[4G] Native HTTPS TLS verified client=%d context=1\n", native_id);
+            printf("[HTTP][4G] Native HTTPS TLS verified client=%d context=1\n", native_id);
         } else if (step == NATIVE_DELETE) {
             native_owned = 0;
             if (!native_cleanup_uncertain) {
@@ -2285,16 +2285,16 @@ static void modem_tick(void *priv)
 #if CC_HTTPS_TEST_ENABLE == 2 || CC_HTTPS_TEST_ENABLE == 3 || CC_HTTPS_TEST_ENABLE == 4
         int queued = cc_https_native_probe_start();
 #if CC_HTTPS_TEST_ENABLE == 4
-        puts("[HTTPS] probe mode=native plain HTTP port=8001 POST\n");
+        puts("[HTTP][HTTPS] probe mode=native plain HTTP port=8001 POST\n");
 #else
-        puts("[HTTPS] probe mode=native MHTTPCREATE/MHTTPCONTENT/MHTTPREQUEST POST\n");
+        puts("[HTTP][HTTPS] probe mode=native MHTTPCREATE/MHTTPCONTENT/MHTTPREQUEST POST\n");
 #endif
 #else
         int queued = cc_https_post_json("{}", 2);
-        puts("[HTTPS] probe mode=socket MIPOPEN/MIPSEND POST\n");
+        puts("[HTTP][HTTPS] probe mode=socket MIPOPEN/MIPSEND POST\n");
 #endif
         https_test_sent = 1; /* One attempt; do not flood logs/retry POST on allocation failure. */
-        printf("[HTTPS] probe queued rc=%d\n", queued);
+        printf("[HTTP][HTTPS] probe queued rc=%d\n", queued);
 #endif
     }
 #endif
@@ -2332,19 +2332,19 @@ static void modem_tick(void *priv)
     if (https_service_ready) {
         struct cc_https_result result;
         if (cc_https_get_result(&result) == 1) {
-            printf("[HTTPS] probe result status=%u bytes=%u transport=%s\n",
+            printf("[HTTP][HTTPS] probe result status=%u bytes=%u transport=%s\n",
                    result.status, result.length, result.error ? result.error : "ok");
 #if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
             if (cc_scenic_parse_result(&result) == 1) {
                 cc_position_tone_request(CC_POSITION_TONE_UPLOAD);
-                puts("[SCENIC] upload success tone queued; dialogue has priority\n");
+                puts("[HTTP][SCENIC] upload success tone queued; dialogue has priority\n");
             }
 #else
             /* Only this opt-in empty request logs a response body. Future
              * business callers own results; normal requests never log JSON. */
             for (unsigned offset = 0; offset < result.length; offset += 96) {
                 unsigned size = MIN(96U, result.length - offset);
-                printf("[HTTPS] probe body %.*s\n", (int)size, result.body + offset);
+                printf("[HTTP][HTTPS] probe body %.*s\n", (int)size, result.body + offset);
             }
 #endif
             cc_https_release();
@@ -2468,7 +2468,7 @@ static void modem_tick(void *priv)
         if (http_error || complete) {
 #if !CC_JOY_DEVICE_AUTH
             if (!http_error) {
-                printf("[4G] HTTPS HEAD response status=%u header_bytes=%u\n", http_status, http_header_bytes);
+                printf("[HTTP][4G] HTTPS HEAD response status=%u header_bytes=%u\n", http_status, http_header_bytes);
             }
 #endif
             if (http_peer_closed) {
@@ -2662,7 +2662,7 @@ static void modem_tick(void *priv)
 #if CC_JOY_DEVICE_AUTH
         ws_tx->sent_any = 1;
 #else
-        printf("[4G] TX HTTPS HEAD id=1 bytes=%u\n", (unsigned)sizeof(http_request) - 1);
+        printf("[HTTP][4G] TX HTTPS HEAD id=1 bytes=%u\n", (unsigned)sizeof(http_request) - 1);
 #endif
     } else {
         printf("[4G] TX %s try=%u\n", step_command(step), (unsigned)attempts);
@@ -2720,7 +2720,7 @@ static int modem_probe_init(void)
     }
     printf("[4G] BEGIN PC1=on UART1 TX=PB4 RX=PB5 %u 8N1\n", (unsigned)cfg.baud_rate);
 #if CC_SCENIC_DIALOG_ACTIVE
-    puts("[SCENIC] coexist mode: JD voice first, HTTP:8001 real GPS/BLE after each completed response plus 1 s cooldown\n");
+    puts("[HTTP][SCENIC] coexist mode: JD voice first, HTTP:8001 real GPS/BLE after each completed response plus 1 s cooldown\n");
 #endif
 #if CC_JOY_DUPLEX
     begin_mic_network();

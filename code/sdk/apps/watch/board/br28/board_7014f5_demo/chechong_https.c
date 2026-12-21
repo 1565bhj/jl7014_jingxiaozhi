@@ -218,7 +218,7 @@ int cc_https_native_post_json(const char *json, unsigned size)
     memcpy(http->request,json,size);http->request_size=size;
     http->state=N_ECHO;http->started=timer_get_ms();
     /* No raw socket is opened. HTTP instance IDs are allocated by the modem. */
-    printf("[HTTPS-NATIVE] BEGIN origin=" NATIVE_ORIGIN " ssl=%u context=%u body_bytes=%u\n",(unsigned)NATIVE_TLS,(unsigned)TLS_CONTEXT,size);
+    printf("[HTTP][HTTPS-NATIVE] BEGIN origin=" NATIVE_ORIGIN " ssl=%u context=%u body_bytes=%u\n",(unsigned)NATIVE_TLS,(unsigned)TLS_CONTEXT,size);
     return 0;
 }
 int cc_https_native_probe_start(void)
@@ -257,7 +257,7 @@ int cc_https_native_get_file(const char *url, const char *path)
     strcpy(http->download_path, path);
     http->native = 1; http->native_download = 1; http->native_tls = tls; http->native_id = -1;
     http->state = N_ECHO; http->started = timer_get_ms();
-    printf("[HTTPS-NATIVE] DOWNLOAD BEGIN origin=%s path=%s tls=%u\n",
+    printf("[HTTP][HTTPS-NATIVE] DOWNLOAD BEGIN origin=%s path=%s tls=%u\n",
            http->native_origin, http->native_path, (unsigned)tls);
     return 0;
 }
@@ -311,7 +311,7 @@ void cc_https_unbind(const char *reason)
         fail(reason ? reason : "modem_offline");http->state=H_DONE;
         http->pending=http->ack=0;
         http->ca_left=http->hex_left=http->native_raw_left=0;
-        printf("[HTTPS] ABORT status=%u bytes=%u error=%s reset_required=%u\n",
+        printf("[HTTP][HTTPS] ABORT status=%u bytes=%u error=%s reset_required=%u\n",
                http->status,http->body_size,http->error,(unsigned)reset_required);
     }
 }
@@ -364,7 +364,7 @@ int cc_https_native_read_header(const char *line)
     if (!count || count>http->native_read_requested || count>total-read || unread!=total-read-count) {
         poisoned("native_read_length");
     }
-    printf("[HTTPS-NATIVE] READ id=%u type=%u unread=%u bytes=%u\n",id,type,unread,count);
+    printf("[HTTP][HTTPS-NATIVE] READ id=%u type=%u unread=%u bytes=%u\n",id,type,unread,count);
     return 1;
 }
 int cc_https_native_read_byte(u8 c)
@@ -401,11 +401,11 @@ static int native_line(const char *line)
     /* Read-only diagnostics run before the probe. Keep the module's raw
      * capability/current-setting replies; these are not negotiated results. */
     if (http->pending && http->state==N_CIPHER_LIST && !strncmp(line,"+MSSLCIPHER:",12)) {
-        printf("[HTTPS-DIAG] supported reply=%s\n",line);
+        printf("[HTTP][HTTPS-DIAG] supported reply=%s\n",line);
         http->payload=1;return 1;
     }
     if (http->pending && http->state==N_CIPHER_CURRENT && !strncmp(line,"+MSSLCFG:",9)) {
-        printf("[HTTPS-DIAG] configured reply=%s\n",line);
+        printf("[HTTP][HTTPS-DIAG] configured reply=%s\n",line);
         http->payload=1;return 1;
     }
     if (http->state==N_CREATE && http->pending && !strncmp(line,"+MHTTPCREATE:",13)) {
@@ -413,7 +413,7 @@ static int native_line(const char *line)
         if (!number(&p,3,&id) || *p || http->native_id>=0) poisoned("native_create_result");
         else {
             http->native_id=id;http->native_owned=1;http->payload=1;
-            printf("[HTTPS-NATIVE] CREATED id=%u\n",id);
+            printf("[HTTP][HTTPS-NATIVE] CREATED id=%u\n",id);
         }
         return 1;
     }
@@ -452,7 +452,7 @@ static int native_line(const char *line)
             else {
                 http->native_error=value;http->native_event=1;
                 fail(native_error_name(value));
-                printf("[HTTPS-NATIVE] URC err id=%u code=%u reason=%s\n",id,value,native_error_name(value));
+                printf("[HTTP][HTTPS-NATIVE] URC err id=%u code=%u reason=%s\n",id,value,native_error_name(value));
             }
         } else {
             unsigned headers,body;
@@ -462,7 +462,7 @@ static int native_line(const char *line)
             else {
                 http->status=value;http->native_header_size=headers;http->native_body_size=body;
                 http->native_event=1;
-                printf("[HTTPS-NATIVE] URC recv id=%u status=%u header_bytes=%u body_bytes=%u\n",id,value,headers,body);
+                printf("[HTTP][HTTPS-NATIVE] URC recv id=%u status=%u header_bytes=%u body_bytes=%u\n",id,value,headers,body);
             }
         }
         return 1;
@@ -499,13 +499,13 @@ int cc_https_line(const char *line)
         if (strcmp(line,"OK")) {
             /* Terminal errors have no socket ID. Report only while this
              * client owns the ACK; never log an echoed POST/HEX payload. */
-            printf("[HTTPS] AT error stage=%s setting=%u reply=%s\n",
+            printf("[HTTP][HTTPS] AT error stage=%s setting=%u reply=%s\n",
                    stage_name(http->state), http->setting, line);
             if (http->state==H_CLOSE && http->peer_closed) http->payload=http->closed=1;
             else if (http->native && (http->state==N_CIPHER_LIST || http->state==N_CIPHER_CURRENT)) {
                 /* Some firmware rejects capability queries. Its terminal
                  * ERROR is synchronized, so retain the known-good POST test. */
-                printf("[HTTPS-DIAG] query rejected stage=%s reply=%s\n",stage_name(http->state),line);
+                printf("[HTTP][HTTPS-DIAG] query rejected stage=%s reply=%s\n",stage_name(http->state),line);
             }
             else if (http->native && http->state==N_DELETE) poisoned("native_delete_failed");
             else if (!(http->native && http->state==N_TERM)) fail("at_error");
@@ -523,7 +523,7 @@ int cc_https_line(const char *line)
         if (!has) n=0;
         if (!strncmp(line,"+MIPOPEN:",9) && http->state==H_OPEN) {
             if (!has || http->payload) { poisoned("socket_open_conflict");return 1; }
-            printf("[HTTPS] TLS open host=" HTTP_HOST " socket=%u context=%u result=%u elapsed_ms=%u\n",
+            printf("[HTTP][HTTPS] TLS open host=" HTTP_HOST " socket=%u context=%u result=%u elapsed_ms=%u\n",
                    (unsigned)HTTP_SOCKET, (unsigned)TLS_CONTEXT, n,
                    (unsigned)(timer_get_ms() - http->command_at));
             http->payload=1;
@@ -532,7 +532,7 @@ int cc_https_line(const char *line)
             if (!has || http->payload || n!=http->sending) fail("socket_send_length");
             http->payload=1;
         } else if (!strncmp(line,"+MIPCLOSE:",10) && http->state==H_CLOSE) {
-            printf("[HTTPS] socket close id=%u result=%u\n", (unsigned)HTTP_SOCKET, n);
+            printf("[HTTP][HTTPS] socket close id=%u result=%u\n", (unsigned)HTTP_SOCKET, n);
             http->payload=1;if (n) fail("socket_close_failed");else http->closed=1;
         }
         return 1;
@@ -583,12 +583,12 @@ static void done(void)
     if (http->native_download) download_close();
     http->state=H_DONE;
     if (http->native) {
-        printf("[HTTPS-NATIVE] END id=%d status=%u bytes=%u module_error=%u error=%s cleanup=%s\n",
+        printf("[HTTP][HTTPS-NATIVE] END id=%d status=%u bytes=%u module_error=%u error=%s cleanup=%s\n",
                http->native_id,http->status,http->body_size,http->native_error,
                http->error?http->error:"none",http->native_deleted?"deleted":http->native_owned?"unconfirmed":"not_created");
         return;
     }
-    printf("[HTTPS] END status=%u bytes=%u error=%s cleanup=%s\n",http->status,http->body_size,http->error?http->error:"none",!http->open_requested?"not_opened":http->closed?"closed":"unconfirmed");
+    printf("[HTTP][HTTPS] END status=%u bytes=%u error=%s cleanup=%s\n",http->status,http->body_size,http->error?http->error:"none",!http->open_requested?"not_opened":http->closed?"closed":"unconfirmed");
 }
 int cc_https_poll(unsigned now,int grant)
 {
@@ -687,15 +687,15 @@ int cc_https_poll(unsigned now,int grant)
         case N_DELETE:http->native_owned=0;http->native_deleted=1;done();return 0;
         case N_ECHO:
             if (!(http->native_download ? http->native_tls : NATIVE_TLS)) {
-                puts("[HTTPS-NATIVE] plain HTTP; skip CA/TLS/cipher preparation\n");
+                puts("[HTTP][HTTPS-NATIVE] plain HTTP; skip CA/TLS/cipher preparation\n");
                 http->state=N_CREATE;
             } else {
-                puts("[HTTPS-DIAG] target TLS1.2 suite=0xC030 ECDHE-RSA-AES256-GCM-SHA384; queries only\n");
+                puts("[HTTP][HTTPS-DIAG] target TLS1.2 suite=0xC030 ECDHE-RSA-AES256-GCM-SHA384; queries only\n");
                 http->state=N_CIPHER_LIST;
             }
             break;
         case N_CIPHER_LIST:case N_CIPHER_CURRENT:
-            if (!http->payload) printf("[HTTPS-DIAG] no query data stage=%s; capability/configuration unknown\n",stage_name(http->state));
+            if (!http->payload) printf("[HTTP][HTTPS-DIAG] no query data stage=%s; capability/configuration unknown\n",stage_name(http->state));
             http->state=http->state==N_CIPHER_LIST?N_CIPHER_CURRENT:H_LIST;
             break;
         }
@@ -783,9 +783,9 @@ int cc_https_poll(unsigned now,int grant)
     http->pending=1;http->command_at=now;http->payload=0;
     if (http->native && http->state>=N_CREATE) {
         /* Native probe commands contain neither credentials nor user data. */
-        printf("[HTTPS-NATIVE] TX %s\n",http->command);
+        printf("[HTTP][HTTPS-NATIVE] TX %s\n",http->command);
     }
-    printf("[HTTPS] command stage=%u (%s) setting=%u\n",
+    printf("[HTTP][HTTPS] command stage=%u (%s) setting=%u\n",
            http->state,stage_name(http->state),http->setting);
     return 1;
 }
