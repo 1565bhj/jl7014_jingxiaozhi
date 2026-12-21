@@ -7,6 +7,7 @@
 #include "chechong_position_tone.h"
 #include "chechong_dialog.h"
 #include "chechong_opus_play.h"
+#include "chechong_scenic_audio.h"
 #include "chechong_mic_capture.h"
 
 #define IDLE_MS 500U
@@ -46,6 +47,7 @@ void cc_position_tone_yield(void)
     /* All playback/state transitions except requests run on app_core.
      * File-specific stop cannot cancel server/connect/power-off tones. */
     idle_seen=0;
+    cc_scenic_audio_yield();
     if (active) tone_play_stop_by_path((char *)cue_path(active));
 }
 static void position_tone_tick(void *priv)

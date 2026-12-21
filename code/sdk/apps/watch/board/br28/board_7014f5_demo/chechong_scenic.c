@@ -6,6 +6,7 @@
 #include "chechong_ble_scan.h"
 #include "chechong_gps_uart.h"
 #include "cJSON.h"
+#include "chechong_scenic_audio.h"
 
 #define FIELD cJSON_GetObjectItemCaseSensitive
 #define SCENIC_MAX 16
@@ -226,6 +227,8 @@ int cc_scenic_parse_result(const struct cc_https_result *result)
         log_text("景点名称",FIELD(item,"name")->valuestring);
         log_text("讲解词",cJSON_IsString(intro)?intro->valuestring:NULL);
         log_text("音频地址",cJSON_IsString(audio)?audio->valuestring:NULL);
+        if (cJSON_IsString(audio) && audio->valuestring[0])
+            cc_scenic_audio_enqueue(audio->valuestring);
     }
     outcome=1;
 end:
