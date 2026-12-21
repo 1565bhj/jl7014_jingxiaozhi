@@ -41,6 +41,7 @@
 #define NATIVE_RESPONSE_MS 4000U
 #define NATIVE_DOWNLOAD_RESPONSE_MS 60000U
 #define NATIVE_DOWNLOAD_MAX (512U * 1024U)
+#define NATIVE_DOWNLOAD_RANGE (256U * 1024U)
 #define NATIVE_DOWNLOAD_BUFFER 256U
 #define NATIVE_DOWNLOAD_FRAGMENT 512U
 #define NATIVE_DOWNLOAD_INTERVAL_MS 20U
@@ -60,6 +61,7 @@ struct exchange {
     u8 has_length, chunked, cr, hex_high, request_started, open_requested;
     u8 native, native_event, native_owned, native_deleted, native_input_sent;
     u8 native_download, native_tls;
+    u8 download_range, download_append;
     u8 native_read_seen;
     u8 stream_header_seen, stream_body_seen, stream_body, stream_final;
     int native_id;
@@ -67,6 +69,7 @@ struct exchange {
     unsigned native_header_read, native_raw_left, native_read_requested, native_raw_count;
     unsigned data_ms, data_max_age;
     unsigned download_written, download_buffered, download_reported;
+    unsigned download_range_start, download_range_end;
     FILE *download_file;
     char download_path[128];
     char native_origin[160];
@@ -245,7 +248,8 @@ static int native_parse_url(const char *url, char *origin, unsigned origin_size,
     else { if (strlen(slash) >= path_size) return -1; strcpy(path, slash); }
     return 0;
 }
-int cc_https_native_get_file(const char *url, const char *path)
+int cc_https_native_get_file_range(const char *url, const char *path,
+                                  unsigned start, unsigned end, int append)
 {
     u8 tls;
     char origin[160], request_path[384];
@@ -255,16 +259,27 @@ int cc_https_native_get_file(const char *url, const char *path)
     if (!http) return -1;
     if (strlen(path) >= sizeof(http->download_path)) { free(http); http = NULL; return -1; }
     strcpy(http->native_origin, origin); strcpy(http->native_path, request_path);
-    http->download_file = fopen(path, "w+");
+    if (end < start || end - start + 1U > NATIVE_DOWNLOAD_RANGE) {
+        free(http); http = NULL; return -1;
+    }
+    http->download_file = fopen(path, append ? "a+" : "w+");
     if (!http->download_file) { free(http); http = NULL; return -1; }
     strcpy(http->download_path, path);
     http->native = 1; http->native_download = 1; http->native_tls = tls; http->native_id = -1;
+    http->download_range = 1; http->download_append = append ? 1 : 0;
+    http->download_range_start = start; http->download_range_end = end;
     http->state = N_ECHO; http->started = timer_get_ms();
     printf("[HTTP][HTTPS-NATIVE] DOWNLOAD BEGIN origin=%s path=%s tls=%u\n",
            http->native_origin, http->native_path, (unsigned)tls);
-    printf("[HTTP][HTTPS-NATIVE] receive=stream cached=0 fragment=%u interval_ms=%u max_bytes=%u\n",
-           NATIVE_DOWNLOAD_FRAGMENT, NATIVE_DOWNLOAD_INTERVAL_MS, NATIVE_DOWNLOAD_MAX);
+    printf("[HTTP][HTTPS-NATIVE] receive=stream cached=0 fragment=%u interval_ms=%u range=%u-%u append=%u max_bytes=%u\n",
+           NATIVE_DOWNLOAD_FRAGMENT, NATIVE_DOWNLOAD_INTERVAL_MS, start, end,
+           (unsigned)http->download_append, NATIVE_DOWNLOAD_MAX);
     return 0;
+}
+int cc_https_native_get_file(const char *url, const char *path)
+{
+    return cc_https_native_get_file_range(url, path, 0,
+                                          NATIVE_DOWNLOAD_RANGE - 1U, 0);
 }
 int cc_https_is_file_download(void)
 {
@@ -433,7 +448,8 @@ int cc_https_native_stream_header(const char *line)
         http->status = value;
         http->native_header_size = length;
         printf("[HTTP][HTTPS-NATIVE] stream header status=%u bytes=%u\n", value, length);
-        if (value < 200 || value >= 300) fail("download_http_status");
+        if (value < 200 || value >= 300 || (http->download_range && value != 206))
+            fail(http->download_range ? "download_range_status" : "download_http_status");
     } else {
         unsigned received = http->download_written + http->download_buffered;
         if (!http->stream_header_seen ||
@@ -860,8 +876,15 @@ int cc_https_poll(unsigned now,int grant)
     case N_ENCODING:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"encoding\",%d,0,0",http->native_id);break;
     case N_HEADER:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"header\",%d,\"Connection: close\"",http->native_id);break;
     case N_TYPE:
-        n=snprintf(http->command,sizeof(http->command),"AT+MHTTPHEADER=%d,0,0,\"%s\"",http->native_id,
-                   http->native_download ? "Accept-Encoding: identity" : "Content-Type: application/json; charset=utf-8");break;
+        if (http->native_download) {
+            n=snprintf(http->command,sizeof(http->command),
+                       "AT+MHTTPHEADER=%d,0,0,\"Range: bytes=%u-%u\"",
+                       http->native_id, http->download_range_start,
+                       http->download_range_end);
+        } else n=snprintf(http->command,sizeof(http->command),
+                          "AT+MHTTPHEADER=%d,0,0,\"Content-Type: application/json; charset=utf-8\"",
+                          http->native_id);
+        break;
     case N_TIMEOUT:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"timeout\",%d,60,%u,10",
                               http->native_id,(unsigned)(http->native_download ? NATIVE_DOWNLOAD_RESPONSE_MS/1000U : NATIVE_RESPONSE_MS/1000U));break;
     case N_CID:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"cid\",%d,1",http->native_id);break;

@@ -26,6 +26,10 @@ int cc_https_native_post_json_fresh(const char *json, unsigned length,
                                    unsigned captured_ms, unsigned max_age_ms);
 /* Queue a native HTTPS GET and stream the response body into a local file. */
 int cc_https_native_get_file(const char *url, const char *path);
+/* Range variant used for large files. start/end are inclusive; append keeps
+ * the existing local file and writes this segment after the previous one. */
+int cc_https_native_get_file_range(const char *url, const char *path,
+                                  unsigned start, unsigned end, int append);
 int cc_https_is_file_download(void);
 int cc_https_get_result(struct cc_https_result *out); /* 1 ready, 0 pending/idle, -1 NULL */
 void cc_https_release(void); /* Completed requests only. */
