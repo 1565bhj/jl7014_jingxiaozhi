@@ -114,7 +114,11 @@ void cc_scenic_audio_poll(void)
     if (state == AUDIO_IDLE && count && !cc_https_busy() && !tone_get_status()) {
         int rc = cc_https_native_get_file(urls[head], SCENIC_AUDIO_FILE);
         if (!rc) { state = AUDIO_DOWNLOADING; puts("[SCENIC-AUDIO] download started\n"); }
-        else { head = (head + 1) % SCENIC_AUDIO_QUEUE_MAX; count--; }
+        else {
+            printf("[SCENIC-AUDIO] download request failed rc=%d file=%s url=%s\n",
+                   rc, SCENIC_AUDIO_FILE, urls[head]);
+            head = (head + 1) % SCENIC_AUDIO_QUEUE_MAX; count--;
+        }
     }
 }
 static int scenic_audio_init(void)
