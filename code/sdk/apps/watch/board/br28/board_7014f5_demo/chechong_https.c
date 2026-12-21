@@ -38,7 +38,7 @@
 #define OPEN_MS 30000U
 #define RESPONSE_MS 30000U
 /* Native POST response deadline, measured from MHTTPREQUEST submission. */
-#define NATIVE_RESPONSE_MS 10000U
+#define NATIVE_RESPONSE_MS 4000U
 #define TOTAL_MS 120000U
 
 enum { H_LIST, H_WRITE, H_READ, H_SET, H_VERIFY, H_OPEN, H_SEND, H_REPLY, H_CLOSE, H_DONE };
