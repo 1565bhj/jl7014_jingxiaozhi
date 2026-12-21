@@ -23,6 +23,33 @@ static enum { AUDIO_IDLE, AUDIO_DOWNLOADING, AUDIO_READY, AUDIO_PLAYING } state;
 static unsigned diagnostic_at;
 static unsigned download_offset;
 
+static void scenic_audio_log_file_probe(void)
+{
+    FILE *file = fopen(SCENIC_AUDIO_FILE, "r");
+    unsigned char first[16] = {0}, last[16] = {0};
+    unsigned first_n, last_n;
+    if (!file) {
+        puts("[SCENIC-AUDIO] file probe open failed\n");
+        return;
+    }
+    first_n = fread(file, first, sizeof(first));
+    if (fseek(file, 0, SEEK_END)) {
+        puts("[SCENIC-AUDIO] file probe seek end failed\n");
+        fclose(file);
+        return;
+    }
+    if (!fseek(file, -(int)sizeof(last), SEEK_END))
+        last_n = fread(file, last, sizeof(last));
+    else
+        last_n = 0;
+    fclose(file);
+    printf("[SCENIC-AUDIO] file probe first=%u:", first_n);
+    for (unsigned i = 0; i < first_n; i++) printf("%02X", first[i]);
+    printf(" last=%u:", last_n);
+    for (unsigned i = 0; i < last_n; i++) printf("%02X", last[i]);
+    puts("\n");
+}
+
 static int queue_contains(const char *url)
 {
     for (unsigned i = 0; i < count; i++) {
@@ -123,6 +150,7 @@ void cc_scenic_audio_poll(void)
             ok = 0;
         }
         state = ok ? AUDIO_READY : AUDIO_IDLE;
+        if (ok) scenic_audio_log_file_probe();
         if (!ok && count) { head = (head + 1) % SCENIC_AUDIO_QUEUE_MAX; count--; }
         printf("[HTTP][SCENIC-AUDIO] download %s status=%u bytes=%u queued=%u\n",
                ok ? "ok" : "failed", segment_status, segment_bytes, count);
