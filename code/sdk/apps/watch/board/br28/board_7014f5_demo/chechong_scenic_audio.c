@@ -29,12 +29,12 @@ static void scenic_audio_log_file_probe(void)
     unsigned char first[16] = {0}, last[16] = {0};
     unsigned first_n, last_n;
     if (!file) {
-        puts("[SCENIC-AUDIO] file probe open failed\n");
+        puts("[HTTP][SCENIC-AUDIO] file probe open failed\n");
         return;
     }
     first_n = fread(file, first, sizeof(first));
     if (fseek(file, 0, SEEK_END)) {
-        puts("[SCENIC-AUDIO] file probe seek end failed\n");
+        puts("[HTTP][SCENIC-AUDIO] file probe seek end failed\n");
         fclose(file);
         return;
     }
@@ -43,7 +43,7 @@ static void scenic_audio_log_file_probe(void)
     else
         last_n = 0;
     fclose(file);
-    printf("[SCENIC-AUDIO] file probe first=%u:", first_n);
+    printf("[HTTP][SCENIC-AUDIO] file probe first=%u:", first_n);
     for (unsigned i = 0; i < first_n; i++) printf("%02X", first[i]);
     printf(" last=%u:", last_n);
     for (unsigned i = 0; i < last_n; i++) printf("%02X", last[i]);
@@ -161,7 +161,7 @@ void cc_scenic_audio_poll(void)
     }
     if (state == AUDIO_READY && !tone_get_status()) {
         int rc = tone_play_with_callback_by_name((char *)SCENIC_AUDIO_FILE, 0, scenic_audio_done, NULL);
-        if (!rc) { state = AUDIO_PLAYING; puts("[SCENIC-AUDIO] playback started\n"); }
+        if (!rc) { state = AUDIO_PLAYING; puts("[HTTP][SCENIC-AUDIO] playback started\n"); }
         else { state = AUDIO_IDLE; if (count) { head = (head + 1) % SCENIC_AUDIO_QUEUE_MAX; count--; } }
         return;
     }
