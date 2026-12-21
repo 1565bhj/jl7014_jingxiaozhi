@@ -44,7 +44,7 @@
 #define NATIVE_DOWNLOAD_RANGE (200U * 1024U)
 #define NATIVE_DOWNLOAD_BUFFER 256U
 #define NATIVE_DOWNLOAD_FRAGMENT 512U
-#define NATIVE_DOWNLOAD_INTERVAL_MS 20U
+#define NATIVE_DOWNLOAD_INTERVAL_MS 1U
 #define TOTAL_MS 120000U
 
 enum { H_LIST, H_WRITE, H_READ, H_SET, H_VERIFY, H_OPEN, H_SEND, H_REPLY, H_CLOSE, H_DONE };
@@ -70,6 +70,7 @@ struct exchange {
     unsigned data_ms, data_max_age;
     unsigned download_written, download_buffered, download_reported;
     unsigned download_range_start, download_range_end;
+    unsigned download_frames, download_write_ms, download_write_max_ms;
     FILE *download_file;
     char download_path[128];
     char native_origin[160];
@@ -297,7 +298,12 @@ static int download_flush(void)
 {
     if (!http || !http->download_file || !http->download_buffered) return 0;
     if (http->error) return -1;
-    if (fwrite(http->download_file, http->download_buffer, http->download_buffered) != http->download_buffered) {
+    unsigned write_at = timer_get_ms();
+    unsigned written = fwrite(http->download_file, http->download_buffer, http->download_buffered);
+    unsigned elapsed = timer_get_ms() - write_at;
+    http->download_write_ms += elapsed;
+    if (elapsed > http->download_write_max_ms) http->download_write_max_ms = elapsed;
+    if (written != http->download_buffered) {
         fail("download_file_write"); return -1;
     }
     http->download_written += http->download_buffered;
@@ -396,8 +402,10 @@ static void stream_payload_end(void)
     unsigned received = http->download_written + http->download_buffered;
     if (received - http->download_reported >= 8192U || http->stream_final) {
         http->download_reported = received;
-        printf("[HTTP][HTTPS-NATIVE] stream received=%u total=%u\n",
-               received, http->native_body_size);
+        printf("[HTTP][HTTPS-NATIVE] stream received=%u total=%u frames=%u elapsed_ms=%u write_ms=%u write_max_ms=%u\n",
+               received, http->native_body_size, http->download_frames,
+               timer_get_ms() - http->started, http->download_write_ms,
+               http->download_write_max_ms);
     }
     if (http->stream_final) {
         download_flush();
@@ -460,6 +468,7 @@ int cc_https_native_stream_header(const char *line)
             fail("stream_body_length_or_order"); return 1;
         }
         http->stream_body_seen = 1;
+        http->download_frames++;
         http->native_body_size = value;
         /* content_len=0: chunked response ends with a zero-length URC. */
         http->stream_final = value ? sum == value : length == 0;
@@ -483,7 +492,19 @@ int cc_https_native_read_byte(u8 c)
                 }
             } else if (!c || http->body_size >= CC_HTTPS_BODY_MAX) fail("native_body_nul_or_limit");
             else { http->body[http->body_size++] = c; http->body[http->body_size] = 0; }
-        } else http->native_header_read++;
+        } else {
+            http->native_header_read++;
+            /* Header bytes only: never print the MP3 binary payload. */
+            if (http->native_download) {
+                if (c == '\n') {
+                    http->line[http->line_used] = 0;
+                    printf("[HTTP][HTTPS-NATIVE] response header: %s\n", http->line);
+                    http->line_used = 0;
+                } else if (c != '\r' && http->line_used < sizeof(http->line) - 1U) {
+                    http->line[http->line_used++] = (c >= 32 && c < 127) ? c : '?';
+                }
+            }
+        }
     }
     if (http->native_download && !http->native_raw_left) stream_payload_end();
     return 1;
@@ -559,6 +580,16 @@ static int native_line(const char *line)
                 http->native_error=value;http->native_event=1;
                 fail(native_error_name(value));
                 printf("[HTTP][HTTPS-NATIVE] URC err id=%u code=%u reason=%s\n",id,value,native_error_name(value));
+                if (http->native_download) {
+                    unsigned received = http->download_written + http->download_buffered;
+                    printf("[HTTP][HTTPS-NATIVE] disconnect range=%u-%u total=%u received=%u missing=%u buffered=%u raw_left=%u frames=%u idle_ms=%u elapsed_ms=%u write_ms=%u write_max_ms=%u\n",
+                           http->download_range_start, http->download_range_end,
+                           http->native_body_size, received,
+                           http->native_body_size > received ? http->native_body_size - received : 0,
+                           http->download_buffered, http->native_raw_left, http->download_frames,
+                           timer_get_ms() - http->response_at, timer_get_ms() - http->started,
+                           http->download_write_ms, http->download_write_max_ms);
+                }
             }
         } else {
             unsigned headers,body;

@@ -2138,6 +2138,8 @@ static void modem_tick(void *priv)
     int n = uart_recv_bytes(UART_NUM_1, modem_rx_chunk, sizeof(modem_rx_chunk));
     if (n < 0 || rx_overflow) {
         const char *reason = n < 0 ? "rx_error" : "rx_overflow";
+        printf("[HTTP][UART] receive fault reason=%s n=%d overflow=%u https=%d file=%d\n",
+               reason, n, (unsigned)rx_overflow, cc_https_busy(), cc_https_is_file_download());
         if (cc_https_busy()) {
 #if CC_JOY_DUPLEX
             reboot_before_retry = 1;

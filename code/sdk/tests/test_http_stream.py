@@ -155,7 +155,7 @@ static void configuration(void) {
     http->native_id=0; http->native_owned=1; http->state=N_CACHE;
     cc_https_poll(0,1); assert(!strcmp(last_at,"AT+MHTTPCFG=\"cached\",0,0\r"));
     text("OK\r\n"); cc_https_poll(1,1);
-    assert(!strcmp(last_at,"AT+MHTTPCFG=\"fragment\",0,512,20\r"));
+    assert(!strcmp(last_at,"AT+MHTTPCFG=\"fragment\",0,512,1\r"));
     text("OK\r\n"); cc_https_poll(2,1);
     assert(http->state==N_ENCODING);
     dispose(); remove("test.tmp");
