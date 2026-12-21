@@ -905,7 +905,11 @@ int cc_https_poll(unsigned now,int grant)
         n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"fragment\",%d,%u,%u",
                    http->native_id,NATIVE_DOWNLOAD_FRAGMENT,NATIVE_DOWNLOAD_INTERVAL_MS);break;
     case N_ENCODING:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"encoding\",%d,0,0",http->native_id);break;
-    case N_HEADER:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"header\",%d,\"Connection: close\"",http->native_id);break;
+    case N_HEADER:
+        n=snprintf(http->command,sizeof(http->command),
+                   "AT+MHTTPCFG=\"header\",%d,\"Connection: %s\"",
+                   http->native_id, http->native_download ? "keep-alive" : "close");
+        break;
     case N_TYPE:
         if (http->native_download) {
             n=snprintf(http->command,sizeof(http->command),
