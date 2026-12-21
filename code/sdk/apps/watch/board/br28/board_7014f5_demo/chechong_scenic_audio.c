@@ -97,8 +97,10 @@ void cc_scenic_audio_poll(void)
                state, count, dialog, tone_get_status(), cc_https_busy());
     }
     if (state == AUDIO_DOWNLOADING && cc_https_get_result(&result) == 1) {
-        int ok = !result.error && result.status == 206 && result.length;
-        int full_segment = ok && result.length == SCENIC_AUDIO_RANGE_SIZE;
+        int ok = !result.error && result.length &&
+                 ((result.status == 200 && !download_offset) || result.status == 206);
+        int full_segment = ok && result.status == 206 &&
+                           result.length == SCENIC_AUDIO_RANGE_SIZE;
         unsigned segment_bytes = result.length;
         unsigned segment_status = result.status;
         printf("[HTTP][SCENIC-AUDIO] download result status=%u bytes=%u error=%s\n",
