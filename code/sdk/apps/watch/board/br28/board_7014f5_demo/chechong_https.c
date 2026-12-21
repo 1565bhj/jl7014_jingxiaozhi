@@ -39,6 +39,9 @@
 #define RESPONSE_MS 30000U
 /* Native POST response deadline, measured from MHTTPREQUEST submission. */
 #define NATIVE_RESPONSE_MS 4000U
+#define NATIVE_DOWNLOAD_RESPONSE_MS 60000U
+#define NATIVE_DOWNLOAD_MAX (512U * 1024U)
+#define NATIVE_DOWNLOAD_BUFFER 256U
 #define TOTAL_MS 120000U
 
 enum { H_LIST, H_WRITE, H_READ, H_SET, H_VERIFY, H_OPEN, H_SEND, H_REPLY, H_CLOSE, H_DONE };
@@ -54,11 +57,18 @@ struct exchange {
     u8 pending, ack, payload, prompt, ca_sent, listed, peer_closed, closed, poison;
     u8 has_length, chunked, cr, hex_high, request_started, open_requested;
     u8 native, native_event, native_owned, native_deleted, native_input_sent;
+    u8 native_download, native_tls;
     u8 native_read_seen;
     int native_id;
     unsigned native_error, native_header_size, native_body_size;
     unsigned native_header_read, native_raw_left, native_read_requested, native_raw_count;
     unsigned data_ms, data_max_age;
+    unsigned download_written, download_buffered;
+    FILE *download_file;
+    char download_path[128];
+    char native_origin[160];
+    char native_path[384];
+    u8 download_buffer[NATIVE_DOWNLOAD_BUFFER];
     char command[256];
     char request[CC_HTTPS_REQUEST_MAX + 384];
     char line[1025];
@@ -215,6 +225,46 @@ int cc_https_native_probe_start(void)
 {
     return cc_https_native_post_json("{}",2);
 }
+static int native_parse_url(const char *url, char *origin, unsigned origin_size,
+                            char *path, unsigned path_size, u8 *tls)
+{
+    const char *host, *slash;
+    unsigned n;
+    if (!url || !origin || !path || !tls) return -1;
+    if (!strncmp(url, "https://", 8)) { host = url + 8; *tls = 1; }
+    else if (!strncmp(url, "http://", 7)) { host = url + 7; *tls = 0; }
+    else return -1;
+    slash = strchr(host, '/');
+    n = slash ? (unsigned)(slash - url) : (unsigned)strlen(url);
+    if (n >= origin_size || n <= (unsigned)(host - url)) return -1;
+    memcpy(origin, url, n); origin[n] = 0;
+    if (!slash || !slash[0]) { if (path_size < 2) return -1; path[0] = '/'; path[1] = 0; }
+    else { if (strlen(slash) >= path_size) return -1; strcpy(path, slash); }
+    return 0;
+}
+int cc_https_native_get_file(const char *url, const char *path)
+{
+    u8 tls;
+    char origin[160], request_path[384];
+    if (!send_at || reset_required || http || !url || !path || !*path ||
+        native_parse_url(url, origin, sizeof(origin), request_path, sizeof(request_path), &tls)) return -1;
+    http = zalloc(sizeof(*http));
+    if (!http) return -1;
+    if (strlen(path) >= sizeof(http->download_path)) { free(http); http = NULL; return -1; }
+    strcpy(http->native_origin, origin); strcpy(http->native_path, request_path);
+    http->download_file = fopen(path, "w+");
+    if (!http->download_file) { free(http); http = NULL; return -1; }
+    strcpy(http->download_path, path);
+    http->native = 1; http->native_download = 1; http->native_tls = tls; http->native_id = -1;
+    http->state = N_ECHO; http->started = timer_get_ms();
+    printf("[HTTPS-NATIVE] DOWNLOAD BEGIN origin=%s path=%s tls=%u\n",
+           http->native_origin, http->native_path, (unsigned)tls);
+    return 0;
+}
+int cc_https_is_file_download(void)
+{
+    return http && http->native && http->native_download;
+}
 int cc_https_native_post_json_fresh(const char *json, unsigned size,
                                    unsigned captured_ms, unsigned max_age_ms)
 {
@@ -223,17 +273,36 @@ int cc_https_native_post_json_fresh(const char *json, unsigned size,
     if (!rc) { http->data_ms=captured_ms;http->data_max_age=max_age_ms; }
     return rc;
 }
+static int download_flush(void)
+{
+    if (!http || !http->download_file || !http->download_buffered) return 0;
+    if (fwrite(http->download_file, http->download_buffer, http->download_buffered) != http->download_buffered) {
+        fail("download_file_write"); return -1;
+    }
+    http->download_written += http->download_buffered;
+    http->download_buffered = 0;
+    return 0;
+}
+static void download_close(void)
+{
+    if (!http || !http->download_file) return;
+    download_flush();
+    fclose(http->download_file);
+    http->download_file = NULL;
+}
 int cc_https_get_result(struct cc_https_result *out)
 {
     if (!out) return -1;
     memset(out,0,sizeof(*out));
     if (!http || http->state!=H_DONE) return 0;
-    out->ready=1;out->status=http->status;out->length=http->body_size;
-    out->body=http->body;out->error=http->error;return 1;
+    out->ready=1;out->status=http->status;
+    out->length=http->native_download ? http->download_written : http->body_size;
+    out->body=http->native_download ? NULL : http->body;
+    out->error=http->error;return 1;
 }
 void cc_https_release(void)
 {
-    if (http && http->state==H_DONE) { memset(http,0,sizeof(*http));free(http);http=NULL; }
+    if (http && http->state==H_DONE) { download_close(); memset(http,0,sizeof(*http));free(http);http=NULL; }
 }
 void cc_https_unbind(const char *reason)
 {
@@ -291,7 +360,7 @@ int cc_https_native_read_header(const char *line)
     http->native_read_seen=1;
     http->native_raw_left=count;http->native_raw_count=count;
     unsigned total=type?http->native_body_size:http->native_header_size;
-    unsigned read=type?http->body_size:http->native_header_read;
+    unsigned read=type ? (http->native_download ? http->download_written + http->download_buffered : http->body_size) : http->native_header_read;
     if (!count || count>http->native_read_requested || count>total-read || unread!=total-read-count) {
         poisoned("native_read_length");
     }
@@ -304,8 +373,13 @@ int cc_https_native_read_byte(u8 c)
     http->native_raw_left--;
     if (!http->poison) {
         if (http->state==N_READ_BODY) {
-            if (!c || http->body_size>=CC_HTTPS_BODY_MAX) fail("native_body_nul_or_limit");
-            else { http->body[http->body_size++]=c;http->body[http->body_size]=0; }
+            if (!c || (!http->native_download && http->body_size>=CC_HTTPS_BODY_MAX) ||
+                (http->native_download && http->download_written + http->download_buffered >= NATIVE_DOWNLOAD_MAX)) {
+                fail("native_body_nul_or_limit");
+            } else if (http->native_download) {
+                http->download_buffer[http->download_buffered++] = c;
+                if (http->download_buffered == sizeof(http->download_buffer)) download_flush();
+            } else { http->body[http->body_size++]=c;http->body[http->body_size]=0; }
         } else http->native_header_read++;
     }
     return 1;
@@ -348,13 +422,13 @@ static int native_line(const char *line)
         if (strncmp(p,"\"ssl\",",6)) { fail("native_ssl_readback");return 1; }
         p+=6;
         if (!number(&p,3,&id) || *p++!=',' || !number(&p,1,&enabled) ||
-            (int)id!=http->native_id || enabled!=NATIVE_TLS) {
+            (int)id!=http->native_id || enabled!=(http->native_download ? http->native_tls : NATIVE_TLS)) {
             fail("native_ssl_readback");return 1;
         }
         /* Disabled SSL may omit the unused context ID on readback. */
         if (*p==',') {
             p++;
-            if (!number(&p,5,&context) || (NATIVE_TLS && context!=TLS_CONTEXT)) {
+            if (!number(&p,5,&context) || ((http->native_download ? http->native_tls : NATIVE_TLS) && context!=TLS_CONTEXT)) {
                 fail("native_ssl_readback");return 1;
             }
         } else if (NATIVE_TLS) { fail("native_ssl_readback");return 1; }
@@ -506,6 +580,7 @@ int cc_https_line(const char *line)
 }
 static void done(void)
 {
+    if (http->native_download) download_close();
     http->state=H_DONE;
     if (http->native) {
         printf("[HTTPS-NATIVE] END id=%d status=%u bytes=%u module_error=%u error=%s cleanup=%s\n",
@@ -589,8 +664,10 @@ int cc_https_poll(unsigned now,int grant)
         case N_SSL_VERIFY:
             if (!http->payload) { fail("native_ssl_missing");break; }
             http->state=N_CACHE;break;
-        case N_CACHE:case N_ENCODING:case N_HEADER:case N_TYPE:case N_TIMEOUT:case N_CID:case N_NORMAL:
+        case N_CACHE:case N_ENCODING:case N_HEADER:case N_TYPE:case N_TIMEOUT:case N_CID:
             http->state++;break;
+        case N_NORMAL:
+            http->state=http->native_download ? N_REQUEST : N_CONTENT;break;
         case N_CONTENT:
             if (!http->native_input_sent) { fail("native_content_prompt_missing");break; }
             http->state=N_REQUEST;break;
@@ -599,14 +676,18 @@ int cc_https_poll(unsigned now,int grant)
             if (!http->native_read_seen || http->native_raw_left) return poisoned("native_read_incomplete");
             if (http->state==N_READ_HEADER && http->native_header_read==http->native_header_size)
                 http->state=http->native_body_size?N_READ_BODY:N_DELETE;
-            else if (http->state==N_READ_BODY && http->body_size==http->native_body_size) http->state=N_DELETE;
+            else if (http->state==N_READ_BODY &&
+                     (http->native_download ? http->download_written + http->download_buffered : http->body_size) == http->native_body_size) {
+                if (http->native_download) download_flush();
+                http->state=N_DELETE;
+            }
             http->native_read_seen=0;
             break;
         case N_TERM:http->state=N_DELETE;break;
         case N_DELETE:http->native_owned=0;http->native_deleted=1;done();return 0;
         case N_ECHO:
-            if (!NATIVE_TLS) {
-                puts("[HTTPS-NATIVE] plain HTTP port=8001; skip CA/TLS/cipher preparation\n");
+            if (!(http->native_download ? http->native_tls : NATIVE_TLS)) {
+                puts("[HTTPS-NATIVE] plain HTTP; skip CA/TLS/cipher preparation\n");
                 http->state=N_CREATE;
             } else {
                 puts("[HTTPS-DIAG] target TLS1.2 suite=0xC030 ECDHE-RSA-AES256-GCM-SHA384; queries only\n");
@@ -623,7 +704,7 @@ int cc_https_poll(unsigned now,int grant)
     if (http->error && http->state!=H_CLOSE && http->state!=N_TERM && http->state!=N_DELETE) return 0;
     if (http->native && http->state==N_WAIT) {
         if (http->native_event) http->state=N_READ_HEADER;
-        else if (now-http->response_at>=NATIVE_RESPONSE_MS) {
+        else if (now-http->response_at >= (http->native_download ? NATIVE_DOWNLOAD_RESPONSE_MS : NATIVE_RESPONSE_MS)) {
             fail("native_response_timeout");http->state=N_TERM;
         } else return 0;
     }
@@ -656,9 +737,11 @@ int cc_https_poll(unsigned now,int grant)
         http->command[n++]='\"';http->command[n]=0;http->request_started=1;break;
     }
     case H_CLOSE:n=snprintf(http->command,sizeof(http->command),"AT+MIPCLOSE=3");break;
-    case N_CREATE:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCREATE=\"" NATIVE_ORIGIN "\"");break;
+    case N_CREATE:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCREATE=\"%s\"",
+                              http->native_download ? http->native_origin : NATIVE_ORIGIN);break;
     case N_SSL:
-        if (NATIVE_TLS) n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"ssl\",%d,1,%u",http->native_id,(unsigned)TLS_CONTEXT);
+        if (http->native_download ? http->native_tls : NATIVE_TLS)
+            n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"ssl\",%d,1,%u",http->native_id,(unsigned)TLS_CONTEXT);
         else n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"ssl\",%d,0",http->native_id);
         break;
     case N_SSL_VERIFY:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"ssl\",%d",http->native_id);break;
@@ -666,16 +749,21 @@ int cc_https_poll(unsigned now,int grant)
     case N_ENCODING:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"encoding\",%d,0,0",http->native_id);break;
     case N_HEADER:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"header\",%d,\"Connection: close\"",http->native_id);break;
     case N_TYPE:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPHEADER=%d,0,0,\"Content-Type: application/json; charset=utf-8\"",http->native_id);break;
-    case N_TIMEOUT:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"timeout\",%d,60,%u,10",http->native_id,(unsigned)(NATIVE_RESPONSE_MS/1000U));break;
+    case N_TIMEOUT:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"timeout\",%d,60,%u,10",
+                              http->native_id,(unsigned)(http->native_download ? NATIVE_DOWNLOAD_RESPONSE_MS/1000U : NATIVE_RESPONSE_MS/1000U));break;
     case N_CID:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"cid\",%d,1",http->native_id);break;
     case N_NORMAL:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCFG=\"chunked\",%d,0",http->native_id);break;
     case N_CONTENT:n=snprintf(http->command,sizeof(http->command),"AT+MHTTPCONTENT=%d,0,%u",http->native_id,http->request_size);http->prompt=0;break;
     case N_REQUEST:
-        n=snprintf(http->command,sizeof(http->command),"AT+MHTTPREQUEST=%d,2,0,\"" HTTP_PATH "\"",http->native_id);
+        if (http->native_download)
+            n=snprintf(http->command,sizeof(http->command),"AT+MHTTPREQUEST=%d,1,0,\"%s\"",http->native_id,http->native_path);
+        else
+            n=snprintf(http->command,sizeof(http->command),"AT+MHTTPREQUEST=%d,2,0,\"" HTTP_PATH "\"",http->native_id);
         http->request_started=1;http->response_at=now;break;
     case N_READ_HEADER:case N_READ_BODY: {
         unsigned type=http->state==N_READ_BODY;
-        unsigned left=type?http->native_body_size-http->body_size:http->native_header_size-http->native_header_read;
+        unsigned body_read = http->native_download ? http->download_written + http->download_buffered : http->body_size;
+        unsigned left=type?http->native_body_size-body_read:http->native_header_size-http->native_header_read;
         http->native_read_requested=MIN(128U,left);
         n=snprintf(http->command,sizeof(http->command),"AT+MHTTPREAD=%d,%u,%u",http->native_id,type,http->native_read_requested);
         break;

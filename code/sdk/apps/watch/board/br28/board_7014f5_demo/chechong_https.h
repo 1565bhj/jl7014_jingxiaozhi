@@ -24,6 +24,9 @@ int cc_https_native_post_json(const char *json, unsigned length);
 /* Native JSON with source timestamp; refuse POST if data ages while queued. */
 int cc_https_native_post_json_fresh(const char *json, unsigned length,
                                    unsigned captured_ms, unsigned max_age_ms);
+/* Queue a native HTTPS GET and stream the response body into a local file. */
+int cc_https_native_get_file(const char *url, const char *path);
+int cc_https_is_file_download(void);
 int cc_https_get_result(struct cc_https_result *out); /* 1 ready, 0 pending/idle, -1 NULL */
 void cc_https_release(void); /* Completed requests only. */
 
