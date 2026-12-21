@@ -1,6 +1,7 @@
 #include "app_config.h"
 #ifdef CONFIG_BOARD_CHECHONG
 #include "system/includes.h"
+#include "app_main.h"
 #include "tone_player.h"
 #include "audio_dec/audio_dec_bt.h"
 #include "chechong_https.h"
