@@ -23,7 +23,7 @@ static enum { AUDIO_IDLE, AUDIO_DOWNLOADING, AUDIO_READY, AUDIO_PLAYING } state;
 static unsigned diagnostic_at;
 static unsigned download_offset;
 
-static void scenic_audio_log_file_probe(void)
+static void scenic_audio_log_file_probe(unsigned audio_bytes)
 {
     FILE *file = fopen(SCENIC_AUDIO_FILE, "r");
     unsigned char first[16] = {0}, last[16] = {0};
@@ -33,12 +33,10 @@ static void scenic_audio_log_file_probe(void)
         return;
     }
     first_n = fread(file, first, sizeof(first));
-    if (fseek(file, 0, SEEK_END)) {
-        puts("[HTTP][SCENIC-AUDIO] file probe seek end failed\n");
-        fclose(file);
-        return;
-    }
-    if (!fseek(file, -(int)sizeof(last), SEEK_END))
+    /* rec_sdfile seek offsets are relative to the MP3 payload and only
+     * implement SEEK_SET reliably; avoid SEEK_END, which is treated as CUR. */
+    if (audio_bytes >= sizeof(last) &&
+        !fseek(file, (int)(audio_bytes - sizeof(last)), SEEK_SET))
         last_n = fread(file, last, sizeof(last));
     else
         last_n = 0;
@@ -150,7 +148,7 @@ void cc_scenic_audio_poll(void)
             ok = 0;
         }
         state = ok ? AUDIO_READY : AUDIO_IDLE;
-        if (ok) scenic_audio_log_file_probe();
+        if (ok) scenic_audio_log_file_probe(result.length);
         if (!ok && count) { head = (head + 1) % SCENIC_AUDIO_QUEUE_MAX; count--; }
         printf("[HTTP][SCENIC-AUDIO] download %s status=%u bytes=%u queued=%u\n",
                ok ? "ok" : "failed", segment_status, segment_bytes, count);
