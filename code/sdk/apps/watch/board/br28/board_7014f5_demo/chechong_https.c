@@ -303,6 +303,22 @@ int cc_https_is_file_download(void)
 {
     return http && http->native && http->native_download;
 }
+unsigned cc_https_native_stream_written(void)
+{
+    if (!http || !http->native_download) return 0;
+    return http->download_written;
+}
+
+int cc_https_native_stream_done(void)
+{
+    if (!http || !http->native_download) return 0;
+    return http->state == H_DONE;
+}
+
+int cc_https_native_stream_failed(void)
+{
+    return http && http->native_download && http->state == H_DONE && http->error != NULL;
+}
 int cc_https_native_post_json_fresh(const char *json, unsigned size,
                                    unsigned captured_ms, unsigned max_age_ms)
 {

@@ -55,4 +55,9 @@ int cc_https_receive_begin(int socket, int length);
 void cc_https_receive_hex(unsigned char c);
 int cc_https_owns_socket(int socket);
 
+/* Streaming file download status for the MP3 decoder VFS. */
+unsigned cc_https_native_stream_written(void);
+int cc_https_native_stream_done(void);
+int cc_https_native_stream_failed(void);
+
 #endif

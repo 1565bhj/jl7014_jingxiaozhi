@@ -33,6 +33,63 @@ static struct audio_dec_format_hdl scenic_mp3_format[] = {
     {0, 0},
 };
 static int (*scenic_dec_orig_evt_cb)(void *, enum audio_dec_app_event, int *);
+typedef struct {
+    FILE *reader;
+    unsigned offset;
+} scenic_stream_file_t;
+
+static int scenic_stream_read(void *hdl, void *buf, u32 len)
+{
+    scenic_stream_file_t *stream = (scenic_stream_file_t *)hdl;
+    unsigned available;
+    unsigned n;
+    unsigned wait_count = 0;
+    if (!stream || !stream->reader || !buf || !len) return 0;
+    for (;;) {
+        available = cc_https_native_stream_written();
+        if (available > stream->offset) {
+            n = available - stream->offset;
+            if (n > len) n = len;
+            if (fseek(stream->reader, (int)stream->offset, SEEK_SET)) return 0;
+            n = fread(stream->reader, buf, n);
+            stream->offset += n;
+            if (n) return (int)n;
+        }
+        if (cc_https_native_stream_done()) return 0;
+        if (cc_https_native_stream_failed()) return 0;
+        if (++wait_count > 250) {
+            printf("[HTTP][SCENIC-AUDIO] stream read wait timeout off=%u written=%u\n",
+                   stream->offset, available);
+            return 0;
+        }
+        os_time_dly(2);
+    }
+}
+
+static int scenic_stream_seek(void *hdl, int offset, int orig)
+{
+    scenic_stream_file_t *stream = (scenic_stream_file_t *)hdl;
+    unsigned base;
+    if (!stream) return -1;
+    if (orig == SEEK_SET) base = 0;
+    else if (orig == SEEK_CUR) base = stream->offset;
+    else base = cc_https_native_stream_written();
+    if (offset < 0 && (unsigned)(-offset) > base) return -1;
+    stream->offset = offset < 0 ? base - (unsigned)(-offset) : base + (unsigned)offset;
+    return 0;
+}
+
+static int scenic_stream_len(void *hdl)
+{
+    return (int)cc_https_native_stream_written();
+}
+
+static struct audio_dec_app_file_hdl scenic_stream_file_ops = {
+    .read = scenic_stream_read,
+    .seek = scenic_stream_seek,
+    .len = scenic_stream_len,
+};
+static scenic_stream_file_t scenic_stream_file;
 
 static void scenic_audio_log_file_probe(unsigned audio_bytes)
 {
@@ -142,6 +199,7 @@ void cc_scenic_audio_yield(void)
         scenic_dec_finished = 0;
         scenic_dec_probe_logged = 0;
         scenic_dec_orig_evt_cb = NULL;
+        if (scenic_stream_file.reader) { fclose(scenic_stream_file.reader); scenic_stream_file.reader = NULL; }
         state = AUDIO_READY;
         puts("[SCENIC-AUDIO] yielded to dialogue\n");
     }
@@ -149,6 +207,46 @@ void cc_scenic_audio_yield(void)
 int cc_scenic_audio_busy(void)
 {
     return state != AUDIO_IDLE || count != 0;
+}
+static int scenic_audio_start_stream_decoder(void)
+{
+    unsigned written = cc_https_native_stream_written();
+    if (written < 32768U || scenic_dec) return 0;
+    scenic_stream_file.reader = fopen(SCENIC_AUDIO_FILE, "r");
+    scenic_stream_file.offset = 0;
+    if (!scenic_stream_file.reader) {
+        puts("[HTTP][SCENIC-AUDIO] stream reader open failed\n");
+        return -1;
+    }
+    scenic_dec = audio_dec_file_app_create((char *)SCENIC_AUDIO_FILE, 0);
+    if (!scenic_dec) {
+        fclose(scenic_stream_file.reader);
+        scenic_stream_file.reader = NULL;
+        puts("[HTTP][SCENIC-AUDIO] stream decoder create failed\n");
+        return -1;
+    }
+    scenic_dec->format = scenic_mp3_format;
+    scenic_dec->dec->dec_type = AUDIO_CODING_MP3;
+    scenic_dec->file_hdl = &scenic_stream_file;
+    scenic_dec->dec->file_hdl = &scenic_stream_file;
+    scenic_dec->dec->file = &scenic_stream_file_ops;
+    scenic_dec_orig_evt_cb = scenic_dec->dec->evt_cb;
+    scenic_dec->dec->evt_cb = scenic_audio_dec_evt_cb;
+    scenic_dec_finished = 0;
+    scenic_dec_started = 0;
+    scenic_dec_probe_logged = 0;
+    printf("[HTTP][SCENIC-AUDIO] stream decoder start buffered=%u\n", written);
+    int rc = audio_dec_file_app_open(scenic_dec);
+    printf("[HTTP][SCENIC-AUDIO] stream decoder open rc=%d\n", rc);
+    if (rc) {
+        scenic_dec = NULL;
+        scenic_dec_orig_evt_cb = NULL;
+        fclose(scenic_stream_file.reader);
+        scenic_stream_file.reader = NULL;
+        return -1;
+    }
+    state = AUDIO_PLAYING;
+    return 1;
 }
 void cc_scenic_audio_poll(void)
 {
@@ -192,6 +290,15 @@ void cc_scenic_audio_poll(void)
         printf("[HTTP][SCENIC-AUDIO] download %s status=%u bytes=%u queued=%u\n",
                ok ? "ok" : "failed", segment_status, segment_bytes, count);
     }
+    if (state == AUDIO_DOWNLOADING && !dialog && !tone_get_status() &&
+        !scenic_dec && cc_https_native_stream_written() >= 32768U) {
+        int stream_rc = scenic_audio_start_stream_decoder();
+        if (stream_rc < 0) {
+            cc_https_release();
+            state = AUDIO_IDLE;
+            if (count) { head = (head + 1) % SCENIC_AUDIO_QUEUE_MAX; count--; }
+        }
+    }
     if (state == AUDIO_PLAYING && scenic_dec) {
         int dec_status = scenic_dec_finished ? AUDIO_DEC_APP_STATUS_STOP :
                          audio_dec_app_get_status(scenic_dec->dec);
@@ -205,6 +312,8 @@ void cc_scenic_audio_poll(void)
             scenic_dec_started = 0;
             scenic_dec_finished = 0;
             scenic_dec_orig_evt_cb = NULL;
+            if (scenic_stream_file.reader) { fclose(scenic_stream_file.reader); scenic_stream_file.reader = NULL; }
+            if (cc_https_native_stream_done()) cc_https_release();
             state = AUDIO_IDLE;
             if (count) {
                 recent_add(urls[head]);
