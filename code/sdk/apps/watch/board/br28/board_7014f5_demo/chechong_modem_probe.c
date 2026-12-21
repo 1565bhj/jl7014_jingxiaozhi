@@ -448,7 +448,8 @@ static void scenic_dialog_result(void)
      * consume an aborted result in reconnect standby before binding again. */
     if (cc_dialog_audio_busy() || chechong_opus_play_busy()) return;
     struct cc_https_result result;
-    if (cc_https_get_result(&result) != 1) return;
+    /* File downloads belong to the scenic audio queue. */
+    if (cc_https_is_file_download() || cc_https_get_result(&result) != 1) return;
     if (cc_scenic_parse_result(&result) == 1)
         cc_position_tone_request(CC_POSITION_TONE_UPLOAD);
     cc_https_release();
@@ -2331,7 +2332,7 @@ static void modem_tick(void *priv)
 #if CC_HTTPS_TEST_ENABLE
     if (https_service_ready) {
         struct cc_https_result result;
-        if (cc_https_get_result(&result) == 1) {
+        if (!cc_https_is_file_download() && cc_https_get_result(&result) == 1) {
             printf("[HTTP][HTTPS] probe result status=%u bytes=%u transport=%s\n",
                    result.status, result.length, result.error ? result.error : "ok");
 #if defined(CC_SCENIC_TEST_ENABLE) && CC_SCENIC_TEST_ENABLE && CC_HTTPS_TEST_ENABLE == 4
