@@ -12,6 +12,7 @@
 #define SCENIC_AUDIO_QUEUE_MAX 4
 #define SCENIC_AUDIO_URL_MAX 1024
 #define SCENIC_AUDIO_FILE "mnt/rec_sdfile/C/scenic_tmp.mp3"
+#define SCENIC_AUDIO_RANGE_SIZE (256U * 1024U)
 #define SCENIC_AUDIO_RECENT_MAX 8
 #define SCENIC_AUDIO_DEDUP_MS (10U * 60U * 1000U)
 static char urls[SCENIC_AUDIO_QUEUE_MAX][SCENIC_AUDIO_URL_MAX];
@@ -20,6 +21,7 @@ static unsigned recent_at[SCENIC_AUDIO_RECENT_MAX], recent_next;
 static unsigned head, count;
 static enum { AUDIO_IDLE, AUDIO_DOWNLOADING, AUDIO_READY, AUDIO_PLAYING } state;
 static unsigned diagnostic_at;
+static unsigned download_offset;
 
 static int queue_contains(const char *url)
 {
@@ -95,13 +97,33 @@ void cc_scenic_audio_poll(void)
                state, count, dialog, tone_get_status(), cc_https_busy());
     }
     if (state == AUDIO_DOWNLOADING && cc_https_get_result(&result) == 1) {
-        int ok = !result.error && result.status >= 200 && result.status < 300 && result.length;
+        int ok = !result.error && result.status == 206 && result.length;
+        int full_segment = ok && result.length == SCENIC_AUDIO_RANGE_SIZE;
+        unsigned segment_bytes = result.length;
+        unsigned segment_status = result.status;
         printf("[HTTP][SCENIC-AUDIO] download result status=%u bytes=%u error=%s\n",
                result.status, result.length, result.error ? result.error : "none");
         cc_https_release();
+        if (full_segment && count) {
+            download_offset += segment_bytes;
+            int rc = cc_https_native_get_file_range(urls[head], SCENIC_AUDIO_FILE,
+                                                    download_offset,
+                                                    download_offset + SCENIC_AUDIO_RANGE_SIZE - 1U,
+                                                    1);
+            if (!rc) {
+                state = AUDIO_DOWNLOADING;
+                printf("[HTTP][SCENIC-AUDIO] next range start=%u bytes=%u\n",
+                       download_offset, segment_bytes);
+                return;
+            }
+            printf("[HTTP][SCENIC-AUDIO] next range failed rc=%d offset=%u\n",
+                   rc, download_offset);
+            ok = 0;
+        }
         state = ok ? AUDIO_READY : AUDIO_IDLE;
         if (!ok && count) { head = (head + 1) % SCENIC_AUDIO_QUEUE_MAX; count--; }
-        printf("[HTTP][SCENIC-AUDIO] download %s bytes=%u queued=%u\n", ok ? "ok" : "failed", result.length, count);
+        printf("[HTTP][SCENIC-AUDIO] download %s status=%u bytes=%u queued=%u\n",
+               ok ? "ok" : "failed", segment_status, segment_bytes, count);
     }
     if (dialog) {
         if (state == AUDIO_PLAYING) cc_scenic_audio_yield();
@@ -114,8 +136,10 @@ void cc_scenic_audio_poll(void)
         return;
     }
     if (state == AUDIO_IDLE && count && !cc_https_busy() && !tone_get_status()) {
-        int rc = cc_https_native_get_file(urls[head], SCENIC_AUDIO_FILE);
-        if (!rc) { state = AUDIO_DOWNLOADING; puts("[HTTP][SCENIC-AUDIO] download started\n"); }
+        download_offset = 0;
+        int rc = cc_https_native_get_file_range(urls[head], SCENIC_AUDIO_FILE,
+                                                0, SCENIC_AUDIO_RANGE_SIZE - 1U, 0);
+        if (!rc) { state = AUDIO_DOWNLOADING; puts("[HTTP][SCENIC-AUDIO] download started range=0-262143\n"); }
         else {
             printf("[HTTP][SCENIC-AUDIO] download request failed rc=%d file=%s url=%s\n",
                    rc, SCENIC_AUDIO_FILE, urls[head]);
