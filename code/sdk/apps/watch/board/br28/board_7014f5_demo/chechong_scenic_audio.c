@@ -91,11 +91,13 @@ void cc_scenic_audio_poll(void)
     int dialog = dialogue_busy();
     if (count && now - diagnostic_at >= 1000) {
         diagnostic_at = now;
-        printf("[SCENIC-AUDIO] wait state=%d queued=%u dialog=%d tone=%d https=%d\n",
+        printf("[HTTP][SCENIC-AUDIO] wait state=%d queued=%u dialog=%d tone=%d https=%d\n",
                state, count, dialog, tone_get_status(), cc_https_busy());
     }
     if (state == AUDIO_DOWNLOADING && cc_https_get_result(&result) == 1) {
         int ok = !result.error && result.status >= 200 && result.status < 300 && result.length;
+        printf("[HTTP][SCENIC-AUDIO] download result status=%u bytes=%u error=%s\n",
+               result.status, result.length, result.error ? result.error : "none");
         cc_https_release();
         state = ok ? AUDIO_READY : AUDIO_IDLE;
         if (!ok && count) { head = (head + 1) % SCENIC_AUDIO_QUEUE_MAX; count--; }

@@ -2180,7 +2180,8 @@ static void modem_tick(void *priv)
         if (!used && cc_https_prompt(c)) continue;
         if (c == ',' && !drop_line && used >= 12) {
             line[used] = 0;
-            if (cc_https_cert_header(line) || cc_https_native_read_header(line)) {
+            if (cc_https_cert_header(line) || cc_https_native_read_header(line) ||
+                cc_https_native_stream_header(line)) {
                 used = 0; continue;
             }
         }

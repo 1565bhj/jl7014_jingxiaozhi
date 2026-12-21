@@ -43,6 +43,8 @@ int cc_https_line(const char *line);
 int cc_https_prompt(unsigned char c);
 int cc_https_cert_header(const char *line);
 int cc_https_cert_byte(unsigned char c);
+/* Non-cached download URC prefix, excluding the final raw-data comma. */
+int cc_https_native_stream_header(const char *line);
 int cc_https_native_read_header(const char *line);
 int cc_https_native_read_byte(unsigned char c);
 int cc_https_receive_begin(int socket, int length);
