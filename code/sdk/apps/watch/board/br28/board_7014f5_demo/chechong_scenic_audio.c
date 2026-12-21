@@ -12,7 +12,7 @@
 #define SCENIC_AUDIO_QUEUE_MAX 4
 #define SCENIC_AUDIO_URL_MAX 1024
 #define SCENIC_AUDIO_FILE "mnt/rec_sdfile/C/scenic_tmp.mp3"
-#define SCENIC_AUDIO_RANGE_SIZE (256U * 1024U)
+#define SCENIC_AUDIO_RANGE_SIZE (200U * 1024U)
 #define SCENIC_AUDIO_RECENT_MAX 8
 #define SCENIC_AUDIO_DEDUP_MS (10U * 60U * 1000U)
 static char urls[SCENIC_AUDIO_QUEUE_MAX][SCENIC_AUDIO_URL_MAX];
@@ -139,7 +139,7 @@ void cc_scenic_audio_poll(void)
         download_offset = 0;
         int rc = cc_https_native_get_file_range(urls[head], SCENIC_AUDIO_FILE,
                                                 0, SCENIC_AUDIO_RANGE_SIZE - 1U, 0);
-        if (!rc) { state = AUDIO_DOWNLOADING; puts("[HTTP][SCENIC-AUDIO] download started range=0-262143\n"); }
+        if (!rc) { state = AUDIO_DOWNLOADING; puts("[HTTP][SCENIC-AUDIO] download started range=0-204799\n"); }
         else {
             printf("[HTTP][SCENIC-AUDIO] download request failed rc=%d file=%s url=%s\n",
                    rc, SCENIC_AUDIO_FILE, urls[head]);
