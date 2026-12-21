@@ -431,7 +431,7 @@ void cc_dialog_key_toggle(void)
 }
 
 #if CC_SCENIC_DIALOG_ACTIVE
-enum { SCENIC_UPLOAD_INTERVAL_MS = 10000U };
+enum { SCENIC_UPLOAD_COOLDOWN_MS = 1000U };
 static u8 scenic_upload_attempted, scenic_upload_inflight;
 static u32 scenic_upload_at;
 static int scenic_dialog_idle(void)
@@ -453,24 +453,29 @@ static void scenic_dialog_result(void)
         cc_position_tone_request(CC_POSITION_TONE_UPLOAD);
     cc_https_release();
     scenic_upload_inflight = 0;
+    scenic_upload_attempted = 1;
+    scenic_upload_at = timer_get_ms();
+    printf("[SCENIC] HTTP exchange finished; next upload cooldown_ms=%u\n",
+           (unsigned)SCENIC_UPLOAD_COOLDOWN_MS);
 }
 static void scenic_dialog_upload(u32 now)
 {
     /* Keep at most one exchange, including its not-yet-consumed result.
      * Busy time is not a backlog: sample fresh GPS/BLE only in standby. */
     if (scenic_upload_inflight || cc_https_busy() ||
-        (scenic_upload_attempted && now - scenic_upload_at < SCENIC_UPLOAD_INTERVAL_MS) ||
+        (scenic_upload_attempted && now - scenic_upload_at < SCENIC_UPLOAD_COOLDOWN_MS) ||
         !scenic_dialog_idle() || tone_get_status() || waiting || attempts ||
         rtcp_active || used || ws_tx->queued || uart_is_send_complete(UART_NUM_1) != 1) return;
     int queued = cc_scenic_test_queue(now);
     if (queued == 1) return; /* No fresh GPS/BLE yet; keep waiting. */
-    /* Queue failures are paced too. A later period samples a NEW position;
-     * the HTTP transport never replays an uncertain POST. */
-    scenic_upload_at = timer_get_ms();
+    /* Queue failures are paced too. A later attempt samples a NEW position;
+     * the HTTP transport never replays an uncertain POST. Successful requests
+     * start the cooldown only after their complete result is consumed. */
     scenic_upload_attempted = 1;
     scenic_upload_inflight = queued == 0;
-    printf("[SCENIC] periodic upload queued rc=%d interval_ms=%u\n",
-           queued, (unsigned)SCENIC_UPLOAD_INTERVAL_MS);
+    if (queued != 0) scenic_upload_at = timer_get_ms();
+    printf("[SCENIC] upload queued rc=%d cooldown_ms=%u\n",
+           queued, (unsigned)SCENIC_UPLOAD_COOLDOWN_MS);
 }
 #endif
 
@@ -2715,7 +2720,7 @@ static int modem_probe_init(void)
     }
     printf("[4G] BEGIN PC1=on UART1 TX=PB4 RX=PB5 %u 8N1\n", (unsigned)cfg.baud_rate);
 #if CC_SCENIC_DIALOG_ACTIVE
-    puts("[SCENIC] coexist mode: JD voice first, HTTP:8001 real GPS/BLE every 10 s when idle\n");
+    puts("[SCENIC] coexist mode: JD voice first, HTTP:8001 real GPS/BLE after each completed response plus 1 s cooldown\n");
 #endif
 #if CC_JOY_DUPLEX
     begin_mic_network();
