@@ -21,6 +21,10 @@
 
 
 sdfile_vfs_ops
+inside_nor_fs_vfs_ops
+
+
+
 sbc_decoder
 
 
@@ -38,12 +42,24 @@ cvsd_decoder
 
 
 pcm_decoder
+
+
+
+
+
+
+
+mp3_decoder
 g729_decoder
 cvsd_encoder
 
 
 
 msbc_encoder
+
+
+
+mp3_encoder
 sbc_encoder
 
 
