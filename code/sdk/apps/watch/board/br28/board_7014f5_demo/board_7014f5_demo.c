@@ -15,6 +15,9 @@
 #include "hrSensor_manage.h"
 #include "key_event_deal.h"
 #include "user_cfg.h"
+#if TCFG_NOR_REC
+#include "norflash.h"
+#endif
 #include "norflash_sfc.h"
 #include "ui/ui_api.h"
 #include "dev_manager.h"
