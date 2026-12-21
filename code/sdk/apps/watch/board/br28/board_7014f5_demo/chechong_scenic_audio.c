@@ -12,9 +12,35 @@
 #define SCENIC_AUDIO_QUEUE_MAX 4
 #define SCENIC_AUDIO_URL_MAX 1024
 #define SCENIC_AUDIO_FILE "storage/virfat_flash/C/scenic_tmp.mp3"
+#define SCENIC_AUDIO_RECENT_MAX 8
+#define SCENIC_AUDIO_DEDUP_MS (10U * 60U * 1000U)
 static char urls[SCENIC_AUDIO_QUEUE_MAX][SCENIC_AUDIO_URL_MAX];
+static char recent_urls[SCENIC_AUDIO_RECENT_MAX][SCENIC_AUDIO_URL_MAX];
+static unsigned recent_at[SCENIC_AUDIO_RECENT_MAX], recent_next;
 static unsigned head, count;
 static enum { AUDIO_IDLE, AUDIO_DOWNLOADING, AUDIO_READY, AUDIO_PLAYING } state;
+
+static int queue_contains(const char *url)
+{
+    for (unsigned i = 0; i < count; i++) {
+        unsigned slot = (head + i) % SCENIC_AUDIO_QUEUE_MAX;
+        if (!strcmp(urls[slot], url)) return 1;
+    }
+    return 0;
+}
+static int recent_contains(const char *url, unsigned now)
+{
+    for (unsigned i = 0; i < SCENIC_AUDIO_RECENT_MAX; i++)
+        if (recent_urls[i][0] && now - recent_at[i] < SCENIC_AUDIO_DEDUP_MS &&
+            !strcmp(recent_urls[i], url)) return 1;
+    return 0;
+}
+static void recent_add(const char *url)
+{
+    unsigned slot = recent_next++ % SCENIC_AUDIO_RECENT_MAX;
+    strcpy(recent_urls[slot], url);
+    recent_at[slot] = timer_get_ms();
+}
 
 static int dialogue_busy(void)
 {
@@ -26,12 +52,20 @@ static void scenic_audio_done(void *priv, int interrupted)
     (void)priv;
     if (state != AUDIO_PLAYING) return;
     state = interrupted ? AUDIO_READY : AUDIO_IDLE;
-    if (!interrupted && count) { head = (head + 1) % SCENIC_AUDIO_QUEUE_MAX; count--; }
+    if (!interrupted && count) {
+        recent_add(urls[head]);
+        head = (head + 1) % SCENIC_AUDIO_QUEUE_MAX; count--;
+    }
     printf("[SCENIC-AUDIO] %s; queued=%u\n", interrupted ? "deferred" : "completed", count);
 }
 void cc_scenic_audio_enqueue(const char *url)
 {
     if (!url || strncmp(url, "https://", 8) || strlen(url) >= SCENIC_AUDIO_URL_MAX) return;
+    unsigned now = timer_get_ms();
+    if (queue_contains(url) || recent_contains(url, now)) {
+        printf("[SCENIC-AUDIO] duplicate suppressed url=%s\n", url);
+        return;
+    }
     if (count >= SCENIC_AUDIO_QUEUE_MAX) { puts("[SCENIC-AUDIO] queue full; drop URL\n"); return; }
     unsigned slot = (head + count) % SCENIC_AUDIO_QUEUE_MAX;
     strcpy(urls[slot], url); count++;
