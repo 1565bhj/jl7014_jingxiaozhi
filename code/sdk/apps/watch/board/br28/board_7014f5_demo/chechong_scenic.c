@@ -70,6 +70,64 @@ static int bounded_json(const char *text, unsigned length)
     }
     return !quoted && !depth;
 }
+/* Accept a single trailing comma before an object/array terminator. The
+ * response buffer is owned by the HTTP layer, so normalization never edits it
+ * in place and never touches commas inside JSON strings. */
+static int normalize_trailing_commas(const char *input, unsigned length,
+                                     char **output, unsigned *output_length)
+{
+    unsigned i, normalized_length = length;
+    int quoted = 0, escaped = 0, changed = 0;
+    if (!input || !output || !output_length) return 0;
+    for (i = 0; i < length; i++) {
+        unsigned char c = (unsigned char)input[i];
+        if (quoted) {
+            if (escaped) escaped = 0;
+            else if (c == '\\') escaped = 1;
+            else if (c == '"') quoted = 0;
+            continue;
+        }
+        if (c == '"') { quoted = 1; continue; }
+        if (c == ',') {
+            unsigned j = i + 1;
+            while (j < length && (input[j] == ' ' || input[j] == '\t' ||
+                                  input[j] == '\r' || input[j] == '\n')) j++;
+            if (j < length && (input[j] == '}' || input[j] == ']')) {
+                normalized_length--;
+                changed = 1;
+            }
+        }
+    }
+    if (!changed) {
+        *output = NULL;
+        *output_length = length;
+        return 1;
+    }
+    char *copy = malloc(normalized_length + 1);
+    if (!copy) return 0;
+    unsigned out = 0;
+    quoted = escaped = 0;
+    for (i = 0; i < length; i++) {
+        unsigned char c = (unsigned char)input[i];
+        if (!quoted && c == ',') {
+            unsigned j = i + 1;
+            while (j < length && (input[j] == ' ' || input[j] == '\t' ||
+                                  input[j] == '\r' || input[j] == '\n')) j++;
+            if (j < length && (input[j] == '}' || input[j] == ']')) continue;
+        }
+        copy[out++] = (char)c;
+        if (quoted) {
+            if (escaped) escaped = 0;
+            else if (c == '\\') escaped = 1;
+            else if (c == '"') quoted = 0;
+        } else if (c == '"') quoted = 1;
+    }
+    copy[out] = 0;
+    *output = copy;
+    *output_length = out;
+    return 1;
+}
+
 static int unsigned_value(const cJSON *field, unsigned max, unsigned *out)
 {
     if (cJSON_IsNumber(field)) {
@@ -113,7 +171,15 @@ int cc_scenic_parse_result(const struct cc_https_result *result)
     if (!bounded_json(result->body,result->length)) {
         puts("[SCENIC] JSON rejected: empty/length/depth/token limit\n");return -1;
     }
-    cJSON *root=cJSON_ParseWithLengthOpts(result->body,result->length+1,NULL,1);
+    char *normalized_body = NULL;
+    unsigned normalized_length = 0;
+    if (!normalize_trailing_commas(result->body,result->length,&normalized_body,&normalized_length)) {
+        puts("[SCENIC] JSON rejected: trailing comma normalization allocation failed\n");
+        return -1;
+    }
+    const char *parse_body = normalized_body ? normalized_body : result->body;
+    cJSON *root=cJSON_ParseWithLengthOpts(parse_body,normalized_length+1,NULL,1);
+    if (normalized_body) puts("[SCENIC] JSON accepted with trailing comma normalization\n");
     const char *problem="schema";int outcome=-1;
     if (!unique_fields(root)) { problem="JSON/root/duplicate keys";goto end; }
     const cJSON *status=FIELD(root,"result"),*code=FIELD(root,"code");
@@ -164,7 +230,7 @@ int cc_scenic_parse_result(const struct cc_https_result *result)
     outcome=1;
 end:
     if (outcome<0) { printf("[SCENIC] response rejected=%s\n",problem);log_text("raw",result->body); }
-    cJSON_Delete(root);return outcome;
+    cJSON_Delete(root);free(normalized_body);return outcome;
 }
 int cc_scenic_test_queue(unsigned now)
 {
